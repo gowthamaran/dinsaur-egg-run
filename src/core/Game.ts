@@ -1,3 +1,5 @@
+import { staminaLevel, maxStaminaForLevel, STAMINA_TRAIN, STAMINA_BONUS as PHASE4_STAMINA_BONUS_FN } from '../config/Phase4Config';
+const PHASE4_STAMINA_BONUS = (xp: number): number => PHASE4_STAMINA_BONUS_FN(xp);
 import * as THREE from 'three';
 import { GameConfig } from '../config/GameConfig';
 import { EventBus } from './EventBus';
@@ -446,6 +448,9 @@ export class Game {
     const xp = TREADMILLS[i].rate * dt;
     const gained = this.economy.addSpeedXP(xp);
     this.data.trainSeconds += dt;
+    const sl0 = staminaLevel(this.data.staminaXP);
+    this.data.staminaXP += TREADMILLS[i].rate * dt * STAMINA_TRAIN.xpPerRate;
+    if (staminaLevel(this.data.staminaXP) > sl0) this.hud.toast(`STAMINA LEVEL ${staminaLevel(this.data.staminaXP)}!<small>Max stamina ${maxStaminaForLevel(staminaLevel(this.data.staminaXP))}</small>`, 1.6, 'rar-Uncommon');
     this.trainAcc += xp;
     this.trainPop += dt;
     if (this.trainPop >= 1) {
@@ -819,6 +824,7 @@ export class Game {
     // ---- player speed model (trained speed × power-ups, slowed by frost hazards)
     const c = this.player.controller;
     c.baseRun = this.economy.runSpeed;
+    c.bonusStamina = PHASE4_STAMINA_BONUS(this.data.staminaXP);
     let pm = this.powerups.speedMul;
     for (const z of this.slowZones) if (Math.hypot(z.x - this.player.position.x, z.z - this.player.position.z) < z.r) pm *= 0.55;
     c.powerMul = pm;

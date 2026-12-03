@@ -36,3 +36,8 @@ export function maxStaminaForLevel(level: number): number {
 
 /** Camera preference limits. */
 export const CAMERA_PREFS = { minZoom: 0.7, maxZoom: 1.6 };
+
+/** Extra max stamina granted by stamina training (added to the base 100). */
+export function STAMINA_BONUS(xp: number): number {
+  return STAMINA_TRAIN.perLevel * staminaLevel(xp);
+}

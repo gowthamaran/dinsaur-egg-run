@@ -33,6 +33,8 @@ export interface SaveData {
   totalEarned: number;
   passiveEarned: number;
   speedXP: number;
+  /** Phase 4: stamina training XP (additive field; older saves default to 0). */
+  staminaXP: number;
   trainSeconds: number;
   treadmills: boolean[];
   monsters: OwnedMonster[];
@@ -72,6 +74,7 @@ export function freshSave(): SaveData {
     totalEarned: 0,
     passiveEarned: 0,
     speedXP: 0,
+    staminaXP: 0,
     trainSeconds: 0,
     treadmills: TREADMILLS.map((_, i) => i === 0),
     monsters: [],
@@ -215,6 +218,7 @@ export function sanitize(d: SaveData): SaveData {
   d.totalEarned = num(d.totalEarned, 0);
   d.passiveEarned = num(d.passiveEarned, 0);
   d.speedXP = num(d.speedXP, 0);
+  d.staminaXP = num(d.staminaXP, 0);
   d.trainSeconds = num(d.trainSeconds, 0);
   d.treadmills = TREADMILLS.map((_, i) => i === 0 || !!d.treadmills?.[i]);
   d.monsters = Array.isArray(d.monsters) ? d.monsters.filter((m) => m && typeof m.uid === 'string').map((m) => ({ ...m, mutation: m.mutation ?? 'normal', stage: ([0, 1, 2].includes(m.stage) ? m.stage : 0) as 0 | 1 | 2 })) : [];

@@ -49,3 +49,14 @@ describe('phase 4 economy', () => {
     expect(maxStaminaForLevel(2)).toBe(110);
   });
 });
+
+import { freshSave, sanitize } from '../src/economy/SaveManager';
+describe('save', () => {
+  it('older saves without staminaXP load with 0; garbage repaired', () => {
+    const d = freshSave() as unknown as Record<string, unknown>;
+    delete d.staminaXP;
+    expect(sanitize(d as never).staminaXP).toBe(0);
+    d.staminaXP = -5;
+    expect(sanitize(d as never).staminaXP).toBe(0);
+  });
+});
