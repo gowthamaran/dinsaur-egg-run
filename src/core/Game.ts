@@ -953,9 +953,9 @@ export class Game {
     // Prompt + mobile action icon
     let prompt: { text: string; key: string; icon: string } | null = null;
     let mobileLabel = '', mobileIcon = 'hand';
-    if (prKind === 'steal') { prompt = { key: 'E', text: `Steal ${eggName}`, icon: 'hand' }; mobileLabel = 'STEAL'; }
+    if (prKind === 'steal') { prompt = { key: 'E', text: `Hold to steal ${eggName}`, icon: 'hand' }; mobileLabel = 'HOLD'; }
     else if (prKind === 'deposit') { prompt = { key: 'E', text: `Deposit ${eggName}!`, icon: 'egg' }; mobileLabel = 'DEPOSIT'; mobileIcon = 'egg'; }
-    else if (prKind === 'place') { prompt = { key: 'E', text: 'Put egg down  ·  Q drop', icon: 'drop' }; mobileLabel = 'PLACE'; mobileIcon = 'drop'; }
+    else if (prKind === 'place') { prompt = { key: 'E', text: 'Put egg down  ·  Hold Q to drop', icon: 'drop' }; mobileLabel = 'PLACE'; mobileIcon = 'drop'; }
     else if (this.station) { const sp = this.stationPrompt(this.station); prompt = { key: 'E', text: sp.text, icon: sp.icon }; mobileLabel = sp.text.split(' ')[0].toUpperCase().slice(0, 8); mobileIcon = sp.icon; }
     else if (this.gate) { const t = TERRITORIES[this.gate.id]; prompt = { key: 'E', text: `Unlock ${t.name} · ${fmtCash(t.cost)}`, icon: 'lock' }; mobileLabel = 'UNLOCK'; mobileIcon = 'lock'; }
 
@@ -982,6 +982,7 @@ export class Game {
       carrying: carried?.type ?? null,
       mounted: this.player.mount ? getMonster(this.economy.monster(this.player.mount.uid)?.monsterId ?? 1).name : null,
       prompt: this.panels.isOpen || this.player.training ? null : prompt,
+      hold: this.player.interaction.holdSteal.active ? this.player.interaction.holdSteal.progress : this.player.interaction.holdDrop.active ? this.player.interaction.holdDrop.progress : -1,
       chase: this.chaseInfo,
       baseArrow: arrow, baseDist: dist, arrowLabel: label,
       objective,
@@ -994,6 +995,8 @@ export class Game {
       zone: inBase ? 'Base · safe' : tz >= 0 ? TERRITORIES[tz].name : '',
     });
     const aux = this.player.training ? 'stop' : this.player.mount ? 'dismount' : '';
+    const moving = Math.hypot(this.input.virtual.moveX, this.input.virtual.moveY) > 0.15;
+    this.mobile.updateSprint(dt, moving && !this.player.training && !this.player.mount && this.player.alive && !this.panels.isOpen);
     this.mobile.update(this.panels.isOpen || this.player.training ? '' : mobileLabel, mobileIcon, !!carried, aux);
     this.radar.update(dt, this.data.radar, p.x, p.z, this.cam.yaw, this.radarBlips(), (x, z) => this.map.territoryAt(x, z));
   }

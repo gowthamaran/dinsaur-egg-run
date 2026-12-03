@@ -4,6 +4,8 @@ import type { DinosaurEgg } from '../entities/DinosaurEgg';
 import type { EventBus } from '../core/EventBus';
 import type { Player } from './Player';
 import { EGG_HEIGHT } from '../entities/EggTypes';
+import { HoldAction } from './HoldAction';
+import { HOLD_STEAL_SECONDS, HOLD_DROP_SECONDS } from '../config/Phase4Config';
 
 export type InteractionKind = 'none' | 'steal' | 'place' | 'deposit';
 
@@ -29,6 +31,9 @@ export class PlayerInteraction {
   /** Deposit station: auto-deposit when the player walks onto it carrying an egg. */
   autoDeposit = true;
   onDeposit?: (egg: DinosaurEgg) => void;
+  /** Hold-to-steal (rarity duration, target locked at press) and hold-to-drop (2 s). */
+  readonly holdSteal = new HoldAction<DinosaurEgg>();
+  readonly holdDrop = new HoldAction<DinosaurEgg>();
 
   constructor(private player: Player, private eggs: () => DinosaurEgg[], private bus: EventBus, private inDeposit: (p: THREE.Vector3) => boolean) {}
 
@@ -97,6 +102,40 @@ export class PlayerInteraction {
     this.player.animator.carryTarget = 0;
   }
 
+  /** Begin a hold-steal on the focused egg (press of E). Place/deposit stay instant. */
+  pressInteract(): void {
+    if (this.cooldown > 0) return;
+    const pr = this.prompt();
+    if (pr.kind === 'steal' && pr.egg && this.player.physics.grounded) {
+      if (this.holdSteal.begin(pr.egg, HOLD_STEAL_SECONDS[pr.egg.type.rarity])) pr.egg.setHighlighted(true);
+    } else if (pr.kind === 'place' || pr.kind === 'deposit') this.beginPlace(pr.kind === 'deposit');
+  }
+
+  /** Begin a hold-drop (press of Q while carrying). */
+  pressDrop(): void {
+    if (this.carried && !this.depositing) this.holdDrop.begin(this.carried, HOLD_DROP_SECONDS);
+  }
+
+  /** Advance holds by simulation time; cancel on any invalid condition. */
+  updateHolds(dt: number, interactHeld: boolean, dropHeld: boolean, canAct: boolean): void {
+    const st = this.holdSteal;
+    if (st.target) {
+      const e = st.target;
+      const ok = canAct && interactHeld && !this.carried && !this.pending && e.canBePickedUp &&
+        this.focus === e && this.player.state.canInteract() && this.player.physics.grounded;
+      const r = st.update(dt, ok);
+      if (r === 'complete') { st.finish(); this.beginPickup(e); }
+    }
+    const dr = this.holdDrop;
+    if (dr.target) {
+      const ok = canAct && dropHeld && this.carried === dr.target && !this.depositing;
+      const r = dr.update(dt, ok);
+      if (r === 'complete') { dr.finish(); this.drop(); }
+    }
+  }
+
+  cancelHolds(): void { this.holdSteal.cancel(); this.holdDrop.cancel(); }
+
   drop(): void {
     const egg = this.carried;
     if (!egg || this.depositing) return;
@@ -116,6 +155,7 @@ export class PlayerInteraction {
 
   /** Release without animation (defeat / reset): the egg goes back to its nest. */
   forceReturnEgg(): void {
+    this.cancelHolds();
     const egg = this.carried ?? this.pending;
     if (egg) {
       const st = egg.state;

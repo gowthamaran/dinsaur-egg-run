@@ -11,6 +11,8 @@ export interface InputSnapshot {
   sprint: boolean;
   sneak: boolean;
   interactPressed: boolean;
+  interactHeld: boolean;
+  dropHeld: boolean;
   dropPressed: boolean;
   pausePressed: boolean;
   lookDX: number;
@@ -44,6 +46,8 @@ export class InputManager {
     sprint: false,
     sneak: false,
     interactPressed: false,
+    interactHeld: false,
+    dropHeld: false,
     dropPressed: false,
     pausePressed: false,
     lookDX: 0,
@@ -143,6 +147,7 @@ export class InputManager {
     const v = this.virtual;
     v.moveX = v.moveY = 0;
     v.jumpHeld = v.sprint = false;
+    v.interactHeld = v.dropHeld = false;
     v.lookDX = v.lookDY = 0;
   }
 
@@ -176,6 +181,8 @@ export class InputManager {
       jumpHeld: this.enabled && (this.k('Space') || v.jumpHeld),
       sprint: this.enabled && (this.k('ShiftLeft', 'ShiftRight') || v.sprint),
       sneak: this.enabled && (this.k('ControlLeft', 'KeyC') || v.sneak),
+      interactHeld: this.enabled && (this.k('KeyE') || v.interactHeld),
+      dropHeld: this.enabled && (this.k('KeyQ') || v.dropHeld),
       interactPressed: this.enabled && (this.p('KeyE') || v.interactPressed),
       dropPressed: this.enabled && (this.p('KeyQ') || v.dropPressed),
       pausePressed: this.p('Escape', 'KeyP') || v.pausePressed,

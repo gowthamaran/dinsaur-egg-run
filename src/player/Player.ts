@@ -175,8 +175,10 @@ export class Player {
 
     // ---- discrete actions
     const alive = this.life !== 'DEFEATED';
-    if (alive && input.interactPressed && st.canInteract() && !this.interaction.busy && !this.mount) this.interaction.interact();
-    if (input.dropPressed) this.interaction.drop();
+    const canAct = alive && !this.mount;
+    if (canAct && input.interactPressed && st.canInteract() && !this.interaction.busy) this.interaction.pressInteract();
+    if (canAct && input.dropPressed) this.interaction.pressDrop();
+    this.interaction.updateHolds(dt, input.interactHeld, input.dropHeld, canAct);
     if (alive && !this.mount && input.emotePressed && st.action === 'none' && this.physics.grounded && this.physics.horizontalSpeed < 0.5) {
       st.startAction(input.emotePressed === 'wave' ? 'wave' : 'celebrate');
     }

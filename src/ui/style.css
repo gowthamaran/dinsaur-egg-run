@@ -375,3 +375,11 @@ body.touch .mobile { --bs: calc(clamp(44px, min(16vw, 16vh), 84px) * var(--bscal
   .hud-centre .chip.carry { display: flex; }
   .hud-menu { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* Phase 4: hold-action progress bar */
+.hold-bar { position: absolute; left: 50%; bottom: calc(18% - 16px + var(--safe-b)); transform: translateX(-50%); width: min(220px, 50vw); height: 10px; background: rgba(0,0,0,.55); border: 2px solid #fff; border-radius: 2px; opacity: 0; pointer-events: none; transition: opacity .1s; z-index: 6; image-rendering: pixelated; }
+.hold-bar.show { opacity: 1; }
+.hold-bar i { display: block; height: 100%; width: 0; background: #ffd23f; }
+
+.mb.sprint { opacity: 0; pointer-events: none; transition: opacity .15s; }
+.mb.sprint.show { opacity: 1; pointer-events: auto; }

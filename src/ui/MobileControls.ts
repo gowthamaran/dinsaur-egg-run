@@ -102,8 +102,8 @@ export class MobileControls {
       this.input.virtual.sneak = this.sneakOn;
       this.sneakBtn.classList.toggle('on', this.sneakOn);
     });
-    this.button(this.act, () => { this.input.virtual.interactPressed = true; });
-    this.button(this.drop, () => { this.input.virtual.dropPressed = true; });
+    this.button(this.act, () => { this.input.virtual.interactPressed = true; this.input.virtual.interactHeld = true; }, () => { this.input.virtual.interactHeld = false; });
+    this.button(this.drop, () => { this.input.virtual.dropPressed = true; this.input.virtual.dropHeld = true; }, () => { this.input.virtual.dropHeld = false; });
     this.button(this.aux, () => { this.onAux?.(); });
 
     // Block pinch-zoom / double-tap zoom gestures during gameplay.
@@ -138,6 +138,17 @@ export class MobileControls {
     this.joy.style.top = '68%';
     this.knob.style.transform = '';
     this.joy.classList.remove('active');
+  }
+
+  private sprintEl!: HTMLElement;
+  private sprintHide = 0;
+  /** Contextual sprint: visible while moving on foot; stays 0.25 s after to avoid flicker. */
+  updateSprint(dt: number, canShow: boolean): void {
+    if (!this.sprintEl) this.sprintEl = this.root.querySelector('.mb.sprint') as HTMLElement;
+    if (canShow) this.sprintHide = 0.25; else this.sprintHide = Math.max(0, this.sprintHide - dt);
+    const show = this.sprintHide > 0;
+    if (!show && this.input.virtual.sprint) { this.input.virtual.sprint = false; this.sprintEl.classList.remove('on'); }
+    this.sprintEl.classList.toggle('show', show);
   }
 
   onAux?: () => void;

@@ -18,6 +18,8 @@ export interface HudState {
   carrying: EggTypeDef | null;
   mounted: string | null;
   prompt: { text: string; key: string; icon: string } | null;
+  /** Hold-action progress 0..1, or -1 when not holding. */
+  hold?: number;
   chase: { name: string; rarity: string; speed: number; t: number } | null;
   /** Angle (radians, screen space, 0 = up) toward the target; null hides the arrow. */
   baseArrow: number | null;
@@ -54,6 +56,8 @@ export class HUD {
   private powers: HTMLElement;
   private carry: HTMLElement;
   private prompt: HTMLElement;
+  private holdBar: HTMLElement;
+  private holdFill: HTMLElement;
   private toastEl: HTMLElement;
   private toastQueue: Array<{ html: string; s: number; cls: string }> = [];
   private guide: HTMLElement;
@@ -153,6 +157,9 @@ export class HUD {
 
     this.trainPanel = el('div', 'train-panel pix');
     this.prompt = el('div', 'prompt pix');
+    this.holdBar = el('div', 'hold-bar');
+    this.holdFill = el('i', '');
+    this.holdBar.appendChild(this.holdFill);
     this.toastEl = el('div', 'toast');
     this.guide = el('div', 'guide pix hidden', `
       <div class="desk"><b>WASD</b> move · <b>Mouse</b> look · <b>Wheel</b> zoom<br>
@@ -164,7 +171,7 @@ export class HUD {
       ${icon('jump')} jump · ${icon('run')} sprint (hold) · ${icon('sneak')} crouch<br>
       ${icon('hand')} contextual action · ${icon('drop')} drop egg</div>
       <div style="margin-top:4px;opacity:.9">One hit from a dinosaur sends you home — you only lose the egg you carry.</div>`);
-    this.root.append(left, right, this.menu, centre, this.trainPanel, this.prompt, this.toastEl, this.guide);
+    this.root.append(left, right, this.menu, centre, this.trainPanel, this.prompt, this.holdBar, this.toastEl, this.guide);
     document.addEventListener('pointerdown', (e) => {
       if (this.menu.classList.contains('show') && !this.menu.contains(e.target as Node) && !this.menuBtn.contains(e.target as Node)) this.toggleMenu(false);
     });
@@ -238,6 +245,9 @@ export class HUD {
         (this.trainPanel.querySelector('.stop') as HTMLButtonElement).onclick = (e) => { e.stopPropagation(); this.onStopTraining?.(); };
       }
     });
+    const h = s.hold ?? -1;
+    this.holdBar.classList.toggle('show', h >= 0);
+    if (h >= 0) this.holdFill.style.width = `${Math.round(h * 100)}%`;
     const pt = s.prompt ? `${s.prompt.key}|${s.prompt.text}` : '';
     this.set('prompt', pt, () => {
       if (s.prompt) this.prompt.innerHTML = `<span class="key desk-only">${s.prompt.key}</span><span class="key mob-only">${icon(s.prompt.icon)}</span> ${s.prompt.text}`;
