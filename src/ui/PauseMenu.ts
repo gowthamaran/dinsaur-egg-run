@@ -1,0 +1,190 @@
+import { CHARACTER_VARIANTS } from '../player/CharacterVariants';
+import { EGG_TYPES, RARITY_COLORS } from '../entities/EggTypes';
+
+export interface Settings {
+  sensitivity: number;
+  invertY: boolean;
+  renderScale: number;
+  shadows: boolean;
+  cameraShake: boolean;
+  walkToggle: boolean;
+}
+
+type Tab = 'chars' | 'eggs' | 'settings' | 'controls';
+
+/** Pause overlay with character select, egg gallery, settings and controls. */
+export class PauseMenu {
+  readonly el: HTMLElement;
+  private body: HTMLElement;
+  private tab: Tab = 'chars';
+  private tabs: Record<Tab, HTMLButtonElement>;
+  isOpen = false;
+  onResume?: () => void;
+  onSelectCharacter?: (id: number) => void;
+  onSettings?: (s: Settings) => void;
+  onReset?: () => void;
+
+  constructor(
+    parent: HTMLElement,
+    private settings: Settings,
+    private charThumb: (id: number) => Promise<string>,
+    private eggThumb: (id: number) => string,
+    private discovered: () => Set<number>,
+    private currentChar: () => number,
+  ) {
+    this.el = document.createElement('div');
+    this.el.className = 'overlay';
+    const panel = document.createElement('div');
+    panel.className = 'panel pix';
+    panel.innerHTML = `<h2>Paused</h2>`;
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    const resume = this.btn('▶ Resume', 'btn yellow', () => this.onResume?.());
+    const reset = this.btn('↺ Reset character', 'btn', () => { this.onReset?.(); this.onResume?.(); });
+    actions.append(resume, reset);
+    const tabs = document.createElement('div');
+    tabs.className = 'tabs';
+    this.tabs = {
+      chars: this.btn('Explorers', 'btn ghost', () => this.show('chars')),
+      eggs: this.btn('Egg Gallery', 'btn ghost', () => this.show('eggs')),
+      settings: this.btn('Settings', 'btn ghost', () => this.show('settings')),
+      controls: this.btn('Controls', 'btn ghost', () => this.show('controls')),
+    };
+    tabs.append(...Object.values(this.tabs));
+    this.body = document.createElement('div');
+    panel.append(actions, tabs, this.body);
+    this.el.appendChild(panel);
+    this.el.addEventListener('pointerdown', (e) => { if (e.target === this.el) this.onResume?.(); });
+    parent.appendChild(this.el);
+  }
+
+  private btn(label: string, cls: string, fn: () => void): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.className = cls;
+    b.textContent = label;
+    b.onclick = fn;
+    return b;
+  }
+
+  open(tab?: Tab): void {
+    this.isOpen = true;
+    this.el.classList.add('show');
+    this.show(tab ?? this.tab);
+  }
+  close(): void {
+    this.isOpen = false;
+    this.el.classList.remove('show');
+  }
+
+  show(tab: Tab): void {
+    this.tab = tab;
+    for (const [k, b] of Object.entries(this.tabs)) b.classList.toggle('active', k === tab);
+    this.body.innerHTML = '';
+    if (tab === 'chars') this.renderChars();
+    if (tab === 'eggs') this.renderEggs();
+    if (tab === 'settings') this.renderSettings();
+    if (tab === 'controls') this.renderControls();
+  }
+
+  private renderChars(): void {
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    const cur = this.currentChar();
+    for (const v of CHARACTER_VARIANTS) {
+      const card = document.createElement('div');
+      card.className = 'card' + (v.id === cur ? ' sel' : '');
+      const img = document.createElement('img');
+      img.alt = v.name;
+      card.append(img, document.createTextNode(v.name));
+      card.onclick = () => {
+        this.onSelectCharacter?.(v.id);
+        grid.querySelectorAll('.card').forEach((c) => c.classList.remove('sel'));
+        card.classList.add('sel');
+      };
+      grid.appendChild(card);
+      this.charThumb(v.id).then((src) => { img.src = src; });
+    }
+    this.body.appendChild(grid);
+  }
+
+  private renderEggs(): void {
+    const found = this.discovered();
+    const info = document.createElement('p');
+    info.style.cssText = 'margin:0 0 10px;font-weight:700';
+    info.textContent = `Discovered ${found.size} / ${EGG_TYPES.length}. Stash eggs to discover new species — the nest refills with random eggs.`;
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    for (const e of EGG_TYPES) {
+      const has = found.has(e.id);
+      const card = document.createElement('div');
+      card.className = 'card' + (has ? '' : ' locked');
+      card.innerHTML = `<img alt=""><div>${has ? e.name : '???'}</div><div class="r" style="color:${RARITY_COLORS[e.rarity]}">#${String(e.id).padStart(2, '0')} ${e.rarity}</div>`;
+      (card.querySelector('img') as HTMLImageElement).src = this.eggThumb(e.id);
+      grid.appendChild(card);
+    }
+    this.body.append(info, grid);
+  }
+
+  private renderSettings(): void {
+    const s = this.settings;
+    const wrap = document.createElement('div');
+    const emit = () => this.onSettings?.({ ...s });
+    const range = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void) => {
+      const row = document.createElement('label');
+      row.className = 'setting';
+      const out = document.createElement('span');
+      const inp = document.createElement('input');
+      inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step); inp.value = String(get());
+      out.textContent = `${label}: ${get().toFixed(2)}`;
+      inp.oninput = () => { set(Number(inp.value)); out.textContent = `${label}: ${Number(inp.value).toFixed(2)}`; emit(); };
+      row.append(out, inp);
+      wrap.appendChild(row);
+    };
+    const toggle = (label: string, get: () => boolean, set: (v: boolean) => void) => {
+      const row = document.createElement('label');
+      row.className = 'setting';
+      const inp = document.createElement('input');
+      inp.type = 'checkbox'; inp.checked = get();
+      inp.onchange = () => { set(inp.checked); emit(); };
+      row.append(document.createTextNode(label), inp);
+      wrap.appendChild(row);
+    };
+    range('Camera sensitivity', 0.3, 2.5, 0.05, () => s.sensitivity, (v) => (s.sensitivity = v));
+    range('Render resolution', 0.5, 1, 0.05, () => s.renderScale, (v) => (s.renderScale = v));
+    toggle('Invert camera Y', () => s.invertY, (v) => (s.invertY = v));
+    toggle('Shadows', () => s.shadows, (v) => (s.shadows = v));
+    toggle('Camera shake (hard landings)', () => s.cameraShake, (v) => (s.cameraShake = v));
+    toggle('Walk instead of run (keyboard)', () => s.walkToggle, (v) => (s.walkToggle = v));
+    this.body.appendChild(wrap);
+  }
+
+  private renderControls(): void {
+    const d = document.createElement('div');
+    d.innerHTML = `
+      <h3 style="margin:4px 0">Desktop</h3>
+      <div class="controls-list">
+        <div><span class="key">W A S D</span> / arrows — move</div>
+        <div><span class="key">Mouse</span> — rotate camera (click to lock)</div>
+        <div><span class="key">Wheel</span> — zoom</div>
+        <div><span class="key">Space</span> — jump (hold for higher)</div>
+        <div><span class="key">Shift</span> — sprint (uses stamina)</div>
+        <div><span class="key">Ctrl</span> / <span class="key">C</span> — sneak</div>
+        <div><span class="key">E</span> — steal / place / stash egg</div>
+        <div><span class="key">Q</span> — drop egg</div>
+        <div><span class="key">G</span> wave · <span class="key">F</span> celebrate</div>
+        <div><span class="key">X</span> — toggle walk / run</div>
+        <div><span class="key">R</span> — reset character</div>
+        <div><span class="key">Esc</span> — pause & release mouse</div>
+        <div><span class="key">H</span> — help · <span class="key">\`</span> debug</div>
+      </div>
+      <h3 style="margin:12px 0 4px">Mobile</h3>
+      <div class="controls-list">
+        <div>Left side — drag to move (joystick)</div>
+        <div>Right side — swipe to look around</div>
+        <div>JUMP · RUN (hold) · SNEAK (toggle)</div>
+        <div>Green button — steal / place / stash</div>
+        <div>DROP — let go of the egg</div>
+      </div>`;
+    this.body.appendChild(d);
+  }
+}

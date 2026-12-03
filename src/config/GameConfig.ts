@@ -1,0 +1,42 @@
+export const GameConfig = {
+  camera: {
+    fov: 60,
+    sprintFovBoost: 6,
+    fovLerp: 4,
+    distance: 6.5,
+    minDistance: 2.5,
+    maxDistance: 11,
+    zoomStep: 0.8,
+    height: 1.45,
+    shoulderOffset: 0.0,
+    minPitch: -0.35,
+    maxPitch: 1.15,
+    initialPitch: 0.32,
+    mouseSensitivity: 0.0024,
+    touchSensitivity: 0.0055,
+    followLerp: 14,
+    verticalFollowLerp: 7,
+    collisionPadding: 0.25,
+    recoverLerp: 5,
+    shakeEnabled: false,
+    shakeIntensity: 0.12,
+  },
+  animation: {
+    defaultBlend: 0.18,
+    fastBlend: 0.08,
+    slowBlend: 0.3,
+    /** Units travelled per full walk cycle at scale 1. */
+    strideLength: 1.9,
+    idleLookDelay: 6,
+  },
+  render: {
+    maxPixelRatioDesktop: 2,
+    maxPixelRatioMobile: 1.5,
+    renderScale: 1,
+    shadowMapSize: 1024,
+    shadowsEnabled: true,
+  },
+  debug: {
+    startVisible: false,
+  },
+} as const;
