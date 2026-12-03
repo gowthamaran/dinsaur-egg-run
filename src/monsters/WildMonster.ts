@@ -4,7 +4,9 @@ import { MonsterAnimator, type MonsterAnim } from './MonsterAnimator';
 import type { MonsterDef } from './MonsterRegistry';
 import type { NavGrid } from './NavGrid';
 import type { CollisionManager } from '../world/CollisionManager';
-import { BURST_RECOVERY, RARITY } from '../config/RarityConfig';
+import { BURST_RECOVERY, RARITY, rarityRank } from '../config/RarityConfig';
+import { attacksFor, makeTelegraph, type AttackDef } from './Attacks';
+import { NIGHT, CROUCH_DETECTION } from '../config/Phase3Config';
 
 export type AIState =
   | 'IDLE' | 'SLEEPING' | 'PATROLLING' | 'INVESTIGATING' | 'ALERT' | 'ROARING'
@@ -18,7 +20,9 @@ export interface PlayerView {
   /** nestId of the egg the player is carrying (0 = none). */
   carryingNest: number;
   defeated: boolean;
-  hit(damage: number, fromX: number, fromZ: number): void;
+  stealth: boolean;
+  /** A successful attack: fatal unless a shield absorbs it. */
+  kill(fromX: number, fromZ: number, cause: string): void;
 }
 
 export interface MonsterHooks {
@@ -26,6 +30,8 @@ export interface MonsterHooks {
   onChaseStart(m: WildMonster): void;
   onChaseEnd(m: WildMonster, reason: 'base' | 'egg' | 'timeout' | 'escaped' | 'unreachable'): void;
   onAttack(m: WildMonster, hit: boolean): void;
+  onAttackWarn(m: WildMonster, a: AttackDef): void;
+  onHazard(x: number, z: number, r: number, seconds: number): void;
   onRoar(m: WildMonster): void;
   onFootstep(m: WildMonster, heavy: boolean): void;
 }
@@ -89,6 +95,20 @@ export class WildMonster {
   private animT = 0;
   dormant = false;
   private dormantAcc = 0;
+  /** Global night factor 0..1 (set by the day/night system). */
+  static night = 0;
+  readonly attacks: AttackDef[];
+  private attackCd: number[];
+  private atk: AttackDef | null = null;
+  private atkPhase: 'prep' | 'active' | 'recover' = 'prep';
+  private atkResolved = false;
+  private atkTarget = new THREE.Vector3();
+  private atkDir = 0;
+  private telegraph: THREE.Mesh | null = null;
+  private rank: number;
+  /** Speed (m/s) for external effects (dust trails). */
+  get speed(): number { return Math.hypot(this.vel.x, this.vel.z); }
+  get isBoss(): boolean { return this.def.id > 60; }
   /** Clearance (cells) this body needs on the nav grid. */
   readonly clearance: number;
 
@@ -103,6 +123,9 @@ export class WildMonster {
     private isBlockedXZ: (x: number, z: number) => boolean,
   ) {
     this.def = def;
+    this.rank = rarityRank(def.rarity);
+    this.attacks = attacksFor(def);
+    this.attackCd = this.attacks.map(() => 0);
     this.rig = buildMonster(def, false);
     this.animator = new MonsterAnimator(this.rig);
     this.animator.onStep = (heavy) => this.hooks.onFootstep(this, heavy);
@@ -133,6 +156,7 @@ export class WildMonster {
 
   private setState(s: AIState): void {
     if (this.state === s) return;
+    if (this.state === 'ATTACKING') { this.clearTelegraph(); this.atk = null; }
     this.state = s;
     this.stateTime = 0;
     this.path = null;
@@ -183,7 +207,8 @@ export class WildMonster {
   // ------------------------------------------------------------ perception
   private perceive(player: PlayerView, dt: number): void {
     const d = this.pos.distanceTo(player.pos);
-    const det = this.def.detectionRadius * (player.sneaking ? 0.5 : 1) * (this.state === 'SLEEPING' ? 0.45 : 1);
+    const nightK = this.rank >= 1 ? 1 + (NIGHT.detection - 1) * WildMonster.night : 1;
+    const det = this.def.detectionRadius * nightK * (player.sneaking ? CROUCH_DETECTION : 1) * (player.stealth ? 0.5 : 1) * (this.state === 'SLEEPING' ? 0.45 : 1);
     this.perceiveTimer -= dt;
     if (this.perceiveTimer <= 0) {
       this.perceiveTimer = 0.25;
@@ -196,7 +221,7 @@ export class WildMonster {
     const sees = !player.inBase && !player.defeated && d < det && this.hasLOS;
     if (sees) {
       const closeness = 1 - d / det;
-      const rate = (0.35 + closeness * 1.2) * (player.sneaking ? 0.35 : 1);
+      const rate = (0.35 + closeness * 1.2) * (player.sneaking ? 0.35 : 1) * (player.stealth ? 0.5 : 1);
       this.suspicion = Math.min(2, this.suspicion + rate * dt);
     } else {
       this.suspicion = Math.max(0, this.suspicion - 0.25 * dt);
@@ -207,6 +232,7 @@ export class WildMonster {
   update(dt: number, player: PlayerView): void {
     this.stateTime += dt;
     this.attackCooldown -= dt;
+    for (let i = 0; i < this.attackCd.length; i++) this.attackCd[i] -= dt;
     const calm = ['IDLE', 'SLEEPING', 'PATROLLING', 'RESETTING'].includes(this.state);
     if (!this.isChasing) this.perceive(player, dt);
     const distP = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
@@ -276,35 +302,21 @@ export class WildMonster {
         const burst = RARITY[this.def.rarity].burst;
         if (this.recoverBurst > 0) this.recoverBurst -= dt;
         else { this.burstTime += dt; if (this.burstTime > burst) { this.burstTime = 0; this.recoverBurst = BURST_RECOVERY.seconds; } }
-        const maxChase = this.guardChase ? this.def.chaseSpeed * 0.85 : this.def.chaseSpeed;
+        const maxChase = this.chaseSpeed * (this.guardChase ? 0.85 : 1);
         wish = this.recoverBurst > 0 ? maxChase * BURST_RECOVERY.speedFactor : maxChase;
         target = this.chaseTarget(player, dt);
         faceTarget = distP < 3 ? player.pos : null;
-        if (distP < this.def.attackRadius && this.attackCooldown <= 0 && Math.abs(player.pos.y - this.pos.y) < 1.5) this.setState('ATTACKING');
+        if (this.attackCooldown <= 0 && Math.abs(player.pos.y - this.pos.y) < 1.8 && !player.inBase) this.tryStartAttack(player, distP);
         break;
       }
       case 'ATTACKING': {
-        faceTarget = player.pos;
-        const windup = 0.5; // visible telegraph: the player can dodge
-        if (this.stateTime < windup) this.setAnim('windup');
-        else {
-          if (this.anim !== 'bite') {
-            this.setAnim('bite');
-            // Real range + facing check at the moment of the bite.
-            const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z;
-            const ang = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - this.heading), Math.cos(Math.atan2(dx, dz) - this.heading)));
-            const hit = distP < this.def.attackRadius + 0.45 && ang < 1.2 && !player.inBase && !player.defeated;
-            if (hit) player.hit(this.def.damage, this.pos.x, this.pos.z);
-            this.attackCooldown = this.def.attackCooldown;
-            this.hooks.onAttack(this, hit);
-          }
-          if (this.stateTime > windup + 0.35) this.setState('RECOVERING');
-        }
+        const r = this.runAttack(dt, player, distP);
+        wish = r.wish; target = r.target; faceTarget = r.face;
         break;
       }
       case 'RECOVERING':
         this.setAnim('recover');
-        if (this.stateTime > 0.6) {
+        if (this.stateTime > 0.3) {
           const endReason = this.chaseEndReason(player, distP, 0);
           if (endReason) { this.hooks.onChaseEnd(this, endReason); this.setState('RETURNING'); }
           else this.setState('CHASING');
@@ -332,11 +344,11 @@ export class WildMonster {
 
     if (calm && this.suspicion > 0.45 && this.state !== 'SLEEPING' && !player.inBase) this.setState('INVESTIGATING');
 
-    this.move(dt, wish, target, faceTarget);
+    this.move(dt, wish, target, faceTarget, this.state === 'ATTACKING' && this.atkPhase === 'active' && (this.atk?.lunge ?? 0) > 0);
     if (this.state === 'PATROLLING' || this.state === 'RETURNING' || this.state === 'CHASING' || (this.state === 'INVESTIGATING' && wish > 0)) this.setAnim('move');
     this.animT += dt;
     if (!this.dormant) {
-      this.animator.update(dt, { anim: this.anim, speed: Math.hypot(this.vel.x, this.vel.z), sprintSpeed: this.def.chaseSpeed, t: this.animT, turn: this.turnRate });
+      this.animator.update(dt, { anim: this.anim, speed: Math.hypot(this.vel.x, this.vel.z), sprintSpeed: this.chaseSpeed, t: this.animT, turn: this.turnRate });
     }
     this.syncRig();
   }
@@ -351,6 +363,111 @@ export class WildMonster {
     // Far away and calm: just drift back home if needed.
     if (this.state !== 'IDLE' && this.state !== 'SLEEPING') this.update(step, player);
     else this.stateTime += step;
+  }
+
+  /** Peak chase speed (rarity table × family; +10% at night outside the beginner valley). */
+  get chaseSpeed(): number {
+    return this.def.chaseSpeed * (this.rank >= 1 ? 1 + (NIGHT.chase - 1) * WildMonster.night : 1);
+  }
+
+  private tryStartAttack(player: PlayerView, distP: number): void {
+    for (let i = 0; i < this.attacks.length; i++) {
+      const a = this.attacks[i];
+      if (this.attackCd[i] > 0 || distP < a.minRange || distP > a.range) continue;
+      if (a.kind === 'charge' && distP > 3 && !this.hasLineTo(player.pos)) continue;
+      this.attackCd[i] = a.cooldown;
+      this.atk = a;
+      this.atkPhase = 'prep';
+      this.atkResolved = false;
+      this.atkTarget.copy(player.pos);
+      this.atkDir = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
+      this.setState('ATTACKING');
+      this.telegraph = makeTelegraph(a, this.rig.radius);
+      this.rig.root.parent?.add(this.telegraph);
+      this.placeTelegraph();
+      this.hooks.onAttackWarn(this, a);
+      return;
+    }
+  }
+
+  private hasLineTo(p: THREE.Vector3): boolean {
+    return this.nav.lineClear(this.pos.x, this.pos.z, p.x, p.z, this.clearance);
+  }
+
+  private placeTelegraph(): void {
+    const t = this.telegraph, a = this.atk;
+    if (!t || !a) return;
+    if (a.shape === 'point') t.position.set(this.atkTarget.x, this.atkTarget.y + 0.06, this.atkTarget.z);
+    else t.position.set(this.pos.x, this.pos.y + 0.06, this.pos.z);
+    t.rotation.y = a.shape === 'body' ? this.atkDir : this.heading;
+    const m = t.material as THREE.MeshBasicMaterial;
+    m.opacity = this.atkPhase === 'prep' ? 0.25 + 0.25 * Math.abs(Math.sin(this.stateTime * 14)) : 0.55;
+  }
+
+  private clearTelegraph(): void {
+    if (!this.telegraph) return;
+    this.telegraph.removeFromParent();
+    this.telegraph.geometry.dispose();
+    (this.telegraph.material as THREE.Material).dispose();
+    this.telegraph = null;
+  }
+
+  /** Hitbox test against the visible attack (never just "model nearby"). */
+  private hits(player: PlayerView): boolean {
+    const a = this.atk!;
+    if (player.inBase || player.defeated) return false;
+    if (Math.abs(player.pos.y - this.pos.y) > (a.kind === 'swoop' ? 2.4 : 1.7)) return false;
+    const pr = 0.34;
+    if (a.shape === 'point') return Math.hypot(player.pos.x - this.atkTarget.x, player.pos.z - this.atkTarget.z) < a.reach + pr * 0.5;
+    const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (a.shape === 'circle') return d < a.reach + pr * 0.5;
+    if (a.shape === 'body') return d < this.rig.radius * 0.8 + a.reach * 0.6 + pr;
+    // cone: in front of the head within reach
+    const ang = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - this.heading), Math.cos(Math.atan2(dx, dz) - this.heading)));
+    return d < a.reach + this.rig.radius * 0.5 + pr && ang < a.half + 0.15;
+  }
+
+  private runAttack(dt: number, player: PlayerView, distP: number): { wish: number; target: { x: number; z: number } | null; face: { x: number; z: number } | null } {
+    const a = this.atk;
+    if (!a) { this.setState('CHASING'); return { wish: 0, target: null, face: null }; }
+    let wish = 0, target: { x: number; z: number } | null = null, face: { x: number; z: number } | null = null;
+    if (this.atkPhase === 'prep') {
+      this.setAnim(a.anim);
+      // Track the player while winding up (charges lock direction at the end of prep).
+      face = player.pos;
+      if (a.shape === 'point') this.atkTarget.lerp(player.pos, Math.min(1, dt * 1.5));
+      this.atkDir = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
+      if (this.stateTime >= a.prep) { this.atkPhase = 'active'; this.stateTime = 0; this.setAnim(a.kind === 'stomp' || a.kind === 'hazard' ? 'roar' : 'bite'); }
+    } else if (this.atkPhase === 'active') {
+      if (a.lunge > 0) {
+        wish = this.chaseSpeed * a.lunge;
+        target = { x: this.pos.x + Math.sin(this.atkDir) * 10, z: this.pos.z + Math.cos(this.atkDir) * 10 };
+      }
+      if (!this.atkResolved && this.hits(player)) {
+        this.atkResolved = true;
+        player.kill(this.pos.x, this.pos.z, a.kind);
+        this.hooks.onAttack(this, true);
+      }
+      if (this.stateTime >= a.active) {
+        if (a.slow) this.hooks.onHazard(this.atkTarget.x, this.atkTarget.z, a.reach, 2.5);
+        if (!this.atkResolved) this.hooks.onAttack(this, false);
+        this.atkPhase = 'recover';
+        this.stateTime = 0;
+        this.clearTelegraph();
+      }
+    } else {
+      this.setAnim('recover');
+      if (this.stateTime >= a.recover) {
+        this.atk = null;
+        this.attackCooldown = 0.35;
+        const endReason = this.chaseEndReason(player, distP, 0);
+        if (endReason) { this.hooks.onChaseEnd(this, endReason); this.setState('RETURNING'); }
+        else this.setState('CHASING');
+      }
+    }
+    this.placeTelegraph();
+    return { wish, target, face };
   }
 
   private chaseEndReason(player: PlayerView, distP: number, dt: number): 'base' | 'egg' | 'timeout' | 'escaped' | 'unreachable' | null {
@@ -395,7 +512,7 @@ export class WildMonster {
   }
 
   // ------------------------------------------------------------ locomotion
-  private move(dt: number, wish: number, target: { x: number; z: number } | null, face: { x: number; z: number } | null): void {
+  private move(dt: number, wish: number, target: { x: number; z: number } | null, face: { x: number; z: number } | null, lunging = false): void {
     let dx = 0, dz = 0;
     if (target && wish > 0) {
       dx = target.x - this.pos.x; dz = target.z - this.pos.z;
@@ -403,7 +520,8 @@ export class WildMonster {
       if (l > 0.05) { dx /= l; dz /= l; } else { dx = dz = 0; }
     }
     // Turn toward travel direction; big monsters turn more slowly.
-    const turnSpeed = this.rig.def.anim.heavy ? 3.2 : 5.5;
+    const fam = this.def.family;
+    const turnSpeed = lunging ? 0.6 : this.def.id === 62 ? 1.4 : this.def.id > 60 ? 2.6 : fam === 'raptor' ? 7.5 : fam === 'rex' || fam === 'horned' ? 3.6 : this.rig.def.anim.heavy ? 3.2 : 5.5;
     let desired = this.heading;
     if (dx || dz) desired = Math.atan2(dx, dz);
     else if (face) desired = Math.atan2(face.x - this.pos.x, face.z - this.pos.z);
@@ -415,11 +533,12 @@ export class WildMonster {
     // Move along heading (slower while still turning sharply → no moonwalking).
     const align = Math.max(0, Math.cos(Math.atan2(Math.sin(desired - this.heading), Math.cos(desired - this.heading))));
     const sp = (dx || dz) ? wish * (0.35 + 0.65 * align) : 0;
-    const accel = this.rig.def.anim.heavy ? 6 : 10;
+    // Realistic acceleration (m/s²): big dinosaurs build momentum, raptors snap to speed.
+    const accel = lunging ? 40 : fam === 'raptor' ? 24 : this.rig.def.anim.heavy ? 9 : 15;
     const tvx = Math.sin(this.heading) * sp, tvz = Math.cos(this.heading) * sp;
-    const k = 1 - Math.exp(-accel * dt / Math.max(1, wish || 1));
-    this.vel.x += (tvx - this.vel.x) * Math.min(1, k * 3);
-    this.vel.z += (tvz - this.vel.z) * Math.min(1, k * 3);
+    const ddx = tvx - this.vel.x, ddz = tvz - this.vel.z;
+    const dl = Math.hypot(ddx, ddz), maxDv = accel * dt;
+    if (dl <= maxDv) { this.vel.x = tvx; this.vel.z = tvz; } else { this.vel.x += (ddx / dl) * maxDv; this.vel.z += (ddz / dl) * maxDv; }
 
     const prev = this.pos.clone();
     this.pos.x += this.vel.x * dt;
@@ -438,6 +557,8 @@ export class WildMonster {
       else { this.pos.y += (targetY - this.pos.y) * Math.min(1, dt * 16); this.grounded = true; }
     }
     if (this.pos.y < -6) this.resetAt(this.home); // never fall endlessly
+    // Swooping flyers leave the ground briefly during the active window.
+    if (this.state === 'ATTACKING' && this.atk?.kind === 'swoop') this.pos.y += Math.sin(Math.min(1, this.stateTime / (this.atk.prep + this.atk.active)) * Math.PI) * 0.6;
 
     // Stuck detection → repath / give up current leg.
     this.stuckTimer += dt;
@@ -473,6 +594,7 @@ export class WildMonster {
   }
 
   dispose(): void {
+    this.clearTelegraph();
     this.rig.dispose();
   }
 }

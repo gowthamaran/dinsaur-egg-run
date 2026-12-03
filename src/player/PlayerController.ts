@@ -14,8 +14,13 @@ export class PlayerController {
   /** Keyboard build-up: start walking, settle into a run after a moment. */
   private holdTime = 0;
   walkToggle = false;
-  /** Permanent upgrades (Explorer Boots / Trail Mix). */
-  speedMult = 1;
+  /** Trained run speed (from Speed XP); never multiplied by monsters' speed. */
+  baseRun = 6;
+  /** Temporary power-up multipliers. */
+  powerMul = 1;
+  sprintBoost = 1;
+  /** Non-zero while riding a dinosaur (mount run speed). */
+  mountSpeed = 0;
   bonusStamina = 0;
   /** Set by Player when there is no headroom to stand up. */
   forceCrouch = false;
@@ -52,13 +57,11 @@ export class PlayerController {
     this.gait = gait;
     this.sprinting = gait === 'sprint' && this.hasMoveInput;
 
-    let speed: number = gait === 'sneak' ? c.sneakSpeed : gait === 'sprint' ? c.sprintSpeed : gait === 'run' ? c.runSpeed : c.walkSpeed;
-    if (carrying) {
-      if (gait === 'sprint') speed = c.carrySprintSpeed;
-      else if (gait === 'run') speed = c.carrySpeed;
-      else speed = Math.min(speed, c.walkSpeed);
-    }
-    if (gait !== 'sneak') speed *= this.speedMult;
+    // Phase 3 speed model: everything derives from the trained run speed.
+    const run = this.mountSpeed > 0 ? this.mountSpeed : this.baseRun * this.powerMul;
+    const walk = run * 0.67, sprint = run * 1.25 * this.sprintBoost;
+    let speed: number = gait === 'sneak' ? Math.min(run * 0.4, 6) : gait === 'sprint' ? sprint : gait === 'run' ? run : walk;
+    if (carrying) speed *= 0.85;
     if (inWater) speed *= 0.6;
     // Backpedalling relative to the camera is a touch slower.
     if (input.moveY < -0.3 && Math.abs(input.moveX) < 0.5) speed *= c.backwardMultiplier;

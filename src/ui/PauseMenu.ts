@@ -130,7 +130,7 @@ export class PauseMenu {
     const found = this.discoveredMonsters?.() ?? new Set<number>();
     const info = document.createElement('p');
     info.style.cssText = 'margin:0 0 10px;font-weight:700';
-    info.textContent = `Hatched ${found.size} / ${MONSTERS.length} monster species. Each egg type hatches one species.`;
+    info.textContent = `Hatched ${found.size} / ${MONSTERS.length} dinosaur species (including the three bosses).`;
     const grid = document.createElement('div');
     grid.className = 'grid';
     for (const m of MONSTERS) {
@@ -180,10 +180,12 @@ export class PauseMenu {
     toggle('Walk instead of run (keyboard)', () => s.walkToggle, (v) => (s.walkToggle = v));
     toggle('Sound effects', () => s.sfx, (v) => (s.sfx = v));
     toggle('Chase music', () => s.music, (v) => (s.music = v));
+    toggle('Reduce effects (particles, fireflies)', () => s.reduceFx, (v) => (s.reduceFx = v));
+    range('Touch button size', 0.75, 1.3, 0.05, () => s.buttonScale, (v) => (s.buttonScale = v));
     const reset = this.btn('Reset all progress', 'btn red', () => {
       if (reset.dataset.confirm) { this.onResetProgress?.(); reset.textContent = 'Progress reset'; return; }
       reset.dataset.confirm = '1';
-      reset.textContent = 'Tap again to erase coins & monsters';
+      reset.textContent = 'Tap again to erase cash, speed & dinosaurs';
     });
     reset.style.marginTop = '12px';
     wrap.appendChild(reset);
@@ -201,10 +203,10 @@ export class PauseMenu {
         <div><span class="key">Space</span> — jump (hold for higher)</div>
         <div><span class="key">Shift</span> — sprint (uses stamina)</div>
         <div><span class="key">Ctrl</span> / <span class="key">C</span> — crouch &amp; sneak (quieter, harder to spot)</div>
-        <div><span class="key">E</span> — steal egg / use base stations</div>
-        <div><span class="key">I</span> — my monsters · <span class="key">U</span> — upgrades · <span class="key">M</span> — sound</div>
-        <div><span class="key">Q</span> — drop egg</div>
-        <div><span class="key">G</span> wave · <span class="key">F</span> celebrate</div>
+        <div><span class="key">E</span> — steal egg / use station / train / stop training</div>
+        <div><span class="key">I</span> — dinosaurs · <span class="key">U</span> — shop · <span class="key">Tab</span> — menu · <span class="key">M</span> — sound</div>
+        <div><span class="key">Q</span> — drop egg · <span class="key">F</span> — dismount (celebrate when on foot)</div>
+        <div><span class="key">G</span> wave</div>
         <div><span class="key">X</span> — toggle walk / run</div>
         <div><span class="key">R</span> — respawn at base</div>
         <div><span class="key">Esc</span> — pause & release mouse</div>
@@ -215,8 +217,9 @@ export class PauseMenu {
         <div>Left side — drag to move (joystick)</div>
         <div>Right side — swipe to look around</div>
         <div>Jump · Sprint (hold) · Crouch (toggle) buttons</div>
-        <div>Hand button — steal / use station (appears when available)</div>
-        <div>Drop button — let go of the egg</div>
+        <div>Action button — its icon shows what it does (steal, deposit, train, hatch…)</div>
+        <div>Drop button — let go of the egg · Blue button — dismount / stop training</div>
+        <div>Menu (top right) — dinosaurs, shop, quests, wheel, records, skins, radar</div>
       </div>`;
     this.body.appendChild(d);
   }

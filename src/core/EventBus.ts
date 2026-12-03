@@ -11,7 +11,8 @@ export interface GameEvents {
   'egg:deposited': { eggId: number; nestId: number; type: EggTypeDef; total: number };
   'player:landed': { impact: number };
   'player:hit': { damage: number };
-  'player:defeated': Record<string, never>;
+  'player:defeated': { cause: string };
+  'player:shield': { cause: string };
   'player:reset': Record<string, never>;
   'game:paused': { paused: boolean };
   'monster:alert': { nestId: number; name: string };

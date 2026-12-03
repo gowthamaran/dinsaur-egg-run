@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { BoxBatch, propMaterial, makeLabel, setLabel } from '../core/Props';
-import { getEggGeometry, EGG_HEIGHT, getEggType } from '../entities/EggTypes';
-import { buildMonster, type MonsterRig } from '../monsters/MonsterModel';
+import { getEggGeometry, EGG_HEIGHT } from '../entities/EggTypes';
+import type { MonsterRig } from '../monsters/MonsterModel';
+import { buildOwnedMonster } from '../monsters/OwnedModel';
+import type { MutationId } from '../config/Phase3Config';
 import { MonsterAnimator } from '../monsters/MonsterAnimator';
 import { getMonster } from '../monsters/MonsterRegistry';
 import { RARITY, rarityRank } from '../config/RarityConfig';
@@ -55,29 +57,45 @@ export class Hatchery {
   readonly group = new THREE.Group();
   readonly slots: Slot[] = [];
   /** Called once per egg when its timer completes and the hatch should play. */
-  onReady?: (e: HatchEgg) => void;
+
+  private lockLabels: THREE.Sprite[] = [];
+  private lamps: THREE.MeshBasicMaterial[] = [];
 
   constructor(center: THREE.Vector3, private particles: ParticleManager) {
     const b = new BoxBatch();
-    for (let i = 0; i < 3; i++) {
-      const x = center.x + (i - 1) * 2.6, z = center.z;
-      // Pedestal + heat lamp arm
+    for (let i = 0; i < 6; i++) {
+      const x = center.x + ((i % 3) - 1) * 2.6, z = center.z + (i < 3 ? 0 : 2.8);
       b.box(1.4, 0.5, 1.4, x, 0.25, z, 0x8a6a4a);
       b.box(1.1, 0.08, 1.1, x, 0.54, z, 0xe8c070);
       b.box(0.12, 2.2, 0.12, x + 0.62, 1.1, z - 0.62, 0x5a5a62);
       b.box(0.7, 0.1, 0.1, x + 0.3, 2.2, z - 0.62, 0x5a5a62);
-      b.box(0.36, 0.2, 0.36, x, 2.05, z - 0.62, 0xff8a3a);
-      const label = makeLabel('Empty', { width: 256, size: 0.42 });
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0x3a3a3a });
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.36), lampMat);
+      lamp.position.set(x, 2.05, z - 0.62);
+      this.group.add(lamp);
+      this.lamps.push(lampMat);
+      const label = makeLabel('Empty', { width: 288, size: 0.4 });
       label.position.set(x, 1.55, z);
       this.group.add(label);
+      const lock = makeLabel('', { width: 288, size: 0.36, color: '#ffd84a' });
+      lock.position.set(x, 0.95, z);
+      this.group.add(lock);
+      this.lockLabels.push(lock);
       this.slots.push({ pos: new THREE.Vector3(x, 0.58, z), eggUid: null, egg: null, cracks: [], label, labelText: '', phase: 'idle', t: 0, baby: null, babyAnim: null });
     }
-    // Back wall + sign
     b.box(8.4, 0.3, 0.4, center.x, 0.15, center.z - 1.4, 0x6a4a2a);
     this.group.add(b.build(propMaterial));
-    const sign = makeLabel('HATCHERY', { icon: '🥚', width: 320, size: 0.6, color: '#ffe08a' });
+    const sign = makeLabel('HATCHERY', { icon: '\u{1F95A}', width: 320, size: 0.6, color: '#ffe08a' });
     sign.position.set(center.x, 3.0, center.z - 1.4);
     this.group.add(sign);
+  }
+
+  /** Show locked incubators and their prices. */
+  setUnlocked(n: number, prices: number[], fmtCash: (v: number) => string): void {
+    this.lockLabels.forEach((l, i) => {
+      l.visible = i >= n;
+      if (i >= n) setLabel(l, i === n ? `\u{1F512} ${fmtCash(prices[i])}` : '\u{1F512} Locked', '#ffd84a');
+    });
   }
 
   private makeEgg(eggId: number): THREE.Group {
@@ -90,8 +108,8 @@ export class Hatchery {
     return grp;
   }
 
-  /** Sync visuals with the economy's hatchery list. */
-  update(dt: number, time: number, eggs: HatchEgg[], progress: (e: HatchEgg) => number, playerNear: boolean): void {
+  /** Sync visuals with the economy's hatchery list (timers keep running when the player is away). */
+  update(dt: number, time: number, eggs: HatchEgg[], progress: (e: HatchEgg) => number, remainingMs: (e: HatchEgg) => number, unlocked: number): void {
     for (let s = 0; s < this.slots.length; s++) {
       const slot = this.slots[s];
       const e = eggs.find((h) => h.slot === s) ?? null;
@@ -100,9 +118,12 @@ export class Hatchery {
         if (slot.egg) { slot.egg.removeFromParent(); slot.egg = null; slot.cracks = []; }
         slot.eggUid = null;
         slot.phase = 'idle';
-        this.setText(slot, 'Empty');
+        this.lamps[s].color.setHex(s < unlocked ? 0x6a5030 : 0x2a2a2a);
+        this.setText(slot, s < unlocked ? 'Empty' : '');
+        slot.label.visible = s < unlocked;
         continue;
       }
+      slot.label.visible = true;
       if (slot.eggUid !== e.uid) {
         if (slot.egg) slot.egg.removeFromParent();
         slot.egg = this.makeEgg(e.eggId);
@@ -113,15 +134,17 @@ export class Hatchery {
         slot.phase = 'incubating';
       }
       const p = progress(e);
-      // Shaking grows with progress; cracks appear in three stages.
-      const shake = p > 0.3 ? (p - 0.3) * 0.25 : 0;
+      const ready = p >= 1;
+      const shake = ready ? 0.12 : p > 0.3 ? (p - 0.3) * 0.2 : 0;
       slot.egg!.rotation.z = Math.sin(time * (10 + p * 20)) * shake;
       slot.egg!.position.y = slot.pos.y + Math.abs(Math.sin(time * 14)) * shake * 0.12;
       slot.cracks.forEach((m, i) => (m.visible = p > 0.4 + i * 0.22));
       const def = getMonster(e.monsterId);
-      const remain = Math.max(0, Math.ceil((e.durationMs * (1 - p)) / 1000));
-      this.setText(slot, p >= 1 ? 'READY!' : `${def.rarity} ${Math.floor(p * 100)}% · ${remain}s`, p >= 1 ? '#8aff9a' : RARITY[def.rarity].color);
-      if (p >= 1 && playerNear) this.onReady?.(e);
+      const col = RARITY[def.rarity].color;
+      this.lamps[s].color.set(ready ? (Math.sin(time * 6) > 0 ? '#8aff6a' : col) : '#ff9a3a');
+      const remain = Math.ceil(remainingMs(e) / 1000);
+      const mm = Math.floor(remain / 60), ss = remain % 60;
+      this.setText(slot, ready ? 'READY! Press E' : `${def.rarity} · ${mm > 0 ? `${mm}m ${ss}s` : `${ss}s`}`, ready ? '#8aff9a' : col);
     }
   }
 
@@ -132,19 +155,17 @@ export class Hatchery {
   }
 
   /** Play the shell-break + baby reveal for a slot (reward already granted). */
-  playHatch(eggUid: string, monsterId: number): void {
+  playHatch(eggUid: string, monsterId: number, mutation: MutationId = 'normal'): void {
     const slot = this.slots.find((s) => s.eggUid === eggUid);
     if (!slot) return;
     slot.phase = 'burst';
     slot.t = 0;
     const def = getMonster(monsterId);
     const rank = rarityRank(def.rarity);
-    const eggType = getEggType(def.eggId);
-    void eggType;
     // Bigger celebration for rarer eggs, but still a single pooled particle system.
     const cols = [0xf2e6cc, 0xfff2a0, 0xffffff, Number.parseInt(RARITY[def.rarity].color.slice(1), 16)];
     this.particles.burst(slot.pos.clone().setY(slot.pos.y + 0.3), 14 + rank * 6, cols, 2.2 + rank * 0.3, 0.9, 0.08);
-    const rig = buildMonster(def, true);
+    const rig = buildOwnedMonster(def, mutation, 0, true);
     rig.root.position.copy(slot.pos);
     rig.root.rotation.y = Math.PI * 0.15;
     rig.root.scale.setScalar(0.01);

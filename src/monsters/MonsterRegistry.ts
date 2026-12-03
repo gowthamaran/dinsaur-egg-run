@@ -6,7 +6,7 @@ import { RARITY, type Rarity } from '../config/RarityConfig';
  */
 export type Family = 'raptor' | 'rex' | 'horned' | 'armored' | 'longneck' | 'winged' | 'sail' | 'aquatic' | 'elemental';
 export type Pattern = 'plain' | 'stripes' | 'spots' | 'scales';
-export type Zone = 'meadow' | 'forest' | 'desert' | 'swamp' | 'snow' | 'volcano' | 'crystal';
+export type Zone = 'meadow' | 'forest' | 'desert' | 'swamp' | 'snow' | 'volcano' | 'crystal' | 'cosmic';
 
 export interface MonsterFeatures {
   horns?: 0 | 1 | 2 | 3;
@@ -124,10 +124,15 @@ const RAW: Raw[] = [
   [58, 'Eternal Dragon', 'Secret', 'winged', 33, 0xf2f0e0, 0xf2d230, 0xff8a2a, 'scales', { wings: true, horns: 2, crest: true, glow: true }, 1.65, ['crystal']],
   [59, 'Prism King', 'Secret', 'horned', 51, 0xf8f8ff, 0xf8c8e0, 0x3ac8f0, 'stripes', { horns: 3, frill: true, crystals: true, glow: true }, 1.6, ['crystal']],
   [60, 'Genesis Monster', 'Secret', 'sail', 38, 0xf8a8c8, 0xffffff, 0xe83a7a, 'spots', { sail: true, wings: true, glow: true }, 1.7, ['crystal']],
+  // ---- Bosses (fixed arenas; unique eggs 61–63)
+  [61, 'Titan Rex', 'Legendary', 'rex', 61, 0x3a1a14, 0xa84a2a, 0xff6a1e, 'scales', { spikes: true, horns: 2, glow: true }, 2.4, ['volcano']],
+  [62, 'Frost Colossus', 'Epic', 'longneck', 62, 0xb8e8f8, 0xf0ffff, 0x3a8ae0, 'scales', { plates: true, crystals: true, glow: true }, 2.3, ['snow']],
+  [63, 'Cosmic Emperor', 'Secret', 'winged', 63, 0x1a1040, 0x5a3ab0, 0xf2e8ff, 'spots', { wings: true, horns: 3, crest: true, glow: true }, 2.2, ['cosmic']],
 ];
+export const BOSS_IDS = new Set([61, 62, 63]);
 
 const FAMILY_SPEED: Record<Family, number> = {
-  raptor: 1.06, rex: 1.0, horned: 0.97, armored: 0.92, longneck: 0.94, winged: 1.04, sail: 0.98, aquatic: 0.96, elemental: 0.95,
+  raptor: 1.04, rex: 1.0, horned: 0.99, armored: 0.95, longneck: 0.97, winged: 1.03, sail: 0.99, aquatic: 0.97, elemental: 0.98,
 };
 const RARITY_INDEX: Record<Rarity, number> = { Common: 0, Uncommon: 1, Rare: 2, Epic: 3, Legendary: 4, Mythical: 5, Secret: 6 };
 const SPAWN_WEIGHT: Record<Rarity, number> = { Common: 100, Uncommon: 55, Rare: 25, Epic: 10, Legendary: 4, Mythical: 1.4, Secret: 0.35 };
@@ -142,7 +147,7 @@ export const MONSTERS: MonsterDef[] = RAW.map(([id, name, rarity, family, eggId,
     adultSize: size,
     babySize: 0.42 + size * 0.06,
     walkSpeed: (big ? 1.6 : 2.0) * FAMILY_SPEED[family],
-    chaseSpeed: r.chaseSpeed * FAMILY_SPEED[family],
+    chaseSpeed: r.chaseSpeed * (id > 60 ? 1.05 : 1), // exact per-rarity chase speed (bosses +5%)
     detectionRadius: r.detection,
     attackRadius: 1.2 + size * 0.7,
     attackCooldown: big ? 2.0 : 1.6,
@@ -179,8 +184,14 @@ export function obtainableMonsters(): MonsterDef[] {
 }
 
 /** Weighted pick of a monster for a zone (only implemented creatures). */
+/** Territory spawn configuration: species of exactly this rarity (bosses excluded). */
+export function pickMonsterForRarity(rarity: Rarity, rng: () => number): MonsterDef {
+  const list = MONSTERS.filter((m) => m.implemented && m.rarity === rarity && m.id <= 60);
+  return list[Math.floor(rng() * list.length) % list.length];
+}
+
 export function pickMonsterForZone(zone: Zone, maxRank: number, rng: () => number): MonsterDef {
-  const pool = MONSTERS.filter((m) => m.implemented && m.territory.includes(zone) && RARITY_INDEX[m.rarity] <= maxRank);
+  const pool = MONSTERS.filter((m) => m.implemented && m.id <= 60 && m.territory.includes(zone) && RARITY_INDEX[m.rarity] <= maxRank);
   const list = pool.length ? pool : MONSTERS.filter((m) => m.implemented && RARITY_INDEX[m.rarity] === 0);
   const total = list.reduce((s, m) => s + m.spawnWeight, 0);
   let x = rng() * total;

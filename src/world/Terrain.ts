@@ -3,16 +3,16 @@ import { hash2, shade } from '../core/AssetManager';
 import type { CollisionManager } from './CollisionManager';
 
 /** Original 16px block textures, packed in one 128×64 atlas (8×4 tiles). */
-export type BlockType = 'grass' | 'dirt' | 'stone' | 'planks' | 'log' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactus' | 'mossy' | 'darkStone' | 'snow' | 'ice' | 'sandstone' | 'lava' | 'mud' | 'baseTile' | 'baseTile2' | 'crystal' | 'obsidian' | 'fence';
+export type BlockType = 'grass' | 'dirt' | 'stone' | 'planks' | 'log' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactus' | 'mossy' | 'darkStone' | 'snow' | 'ice' | 'sandstone' | 'lava' | 'mud' | 'baseTile' | 'baseTile2' | 'crystal' | 'obsidian' | 'fence' | 'cosmic' | 'jungle' | 'parkGrass';
 
 const TILE = 16;
 const ATLAS_W = 128, ATLAS_H = 128;
-type TileName = 'grassTop' | 'grassSide' | 'dirt' | 'stone' | 'planks' | 'logSide' | 'logTop' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactusSide' | 'cactusTop' | 'mossy' | 'darkStone' | 'strawTop' | 'snowTop' | 'snowSide' | 'ice' | 'sandstone' | 'lava' | 'mud' | 'baseTile' | 'baseTile2' | 'crystal' | 'obsidian' | 'fence';
+type TileName = 'grassTop' | 'grassSide' | 'dirt' | 'stone' | 'planks' | 'logSide' | 'logTop' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactusSide' | 'cactusTop' | 'mossy' | 'darkStone' | 'strawTop' | 'snowTop' | 'snowSide' | 'ice' | 'sandstone' | 'lava' | 'mud' | 'baseTile' | 'baseTile2' | 'crystal' | 'obsidian' | 'fence' | 'cosmic' | 'jungle' | 'parkGrass';
 const TILE_POS: Record<TileName, [number, number]> = {
   grassTop: [0, 0], grassSide: [1, 0], dirt: [2, 0], stone: [3, 0], planks: [4, 0], logSide: [5, 0], logTop: [6, 0], leaves: [7, 0],
   sand: [0, 1], straw: [1, 1], brick: [2, 1], cactusSide: [3, 1], cactusTop: [4, 1], mossy: [5, 1], darkStone: [6, 1], strawTop: [7, 1],
   snowTop: [0, 2], snowSide: [1, 2], ice: [2, 2], sandstone: [3, 2], lava: [4, 2], mud: [5, 2], baseTile: [6, 2], baseTile2: [7, 2],
-  crystal: [0, 3], obsidian: [1, 3], fence: [2, 3],
+  crystal: [0, 3], obsidian: [1, 3], fence: [2, 3], cosmic: [3, 3], jungle: [4, 3], parkGrass: [5, 3],
 };
 const BLOCK_FACES: Record<BlockType, [TileName, TileName, TileName]> = {
   // side, top, bottom
@@ -38,6 +38,9 @@ const BLOCK_FACES: Record<BlockType, [TileName, TileName, TileName]> = {
   crystal: ['crystal', 'crystal', 'crystal'],
   obsidian: ['obsidian', 'obsidian', 'obsidian'],
   fence: ['fence', 'fence', 'fence'],
+  cosmic: ['obsidian', 'cosmic', 'obsidian'],
+  jungle: ['grassSide', 'jungle', 'dirt'],
+  parkGrass: ['grassSide', 'parkGrass', 'dirt'],
 };
 
 function paintAtlas(): HTMLCanvasElement {
@@ -100,6 +103,9 @@ function paintAtlas(): HTMLCanvasElement {
   tile('baseTile2', (x, y, n) => (x === 0 || y === 0 ? 0x5a8a5a : v(0x9ad8a0, n, 0.05)));
   tile('crystal', (x, y, n) => ((x * 2 + y) % 9 === 0 ? 0xffffff : v(0xb08af0, n, 0.12)));
   tile('obsidian', (x, y, n) => (n > 0.9 ? 0x6a4a8a : v(0x26222e, n, 0.15)));
+  tile('cosmic', (x, y, n) => (n > 0.97 ? 0xffffff : n > 0.93 ? 0xb08aff : v(0x1e1846, n, 0.18)));
+  tile('jungle', (x, y, n) => (n > 0.9 ? 0x2a5a1a : v(0x2e7a2a, n, 0.16)));
+  tile('parkGrass', (x, y, n) => (n > 0.94 ? 0xf2e060 : v(0x7ad04a, n, 0.08)));
   tile('fence', (x, y, n) => (x < 2 || x > 13 ? 0x8a5a2e : y % 5 === 1 ? 0xf2f2f2 : v(0xe8d8b0, n, 0.05)));
   return c;
 }

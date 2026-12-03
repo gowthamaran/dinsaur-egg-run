@@ -26,10 +26,14 @@ export class PlayerPhysics {
   constructor(readonly world: CollisionManager, private cfg = PlayerConfig) {}
   /** Current collider height (shorter while crouched). */
   height: number = PlayerConfig.height;
+  /** Collider radius (larger while mounted). */
+  radius: number = PlayerConfig.radius;
+  /** Acceleration scale so high trained speeds still feel responsive. */
+  accelScale = 1;
 
   /** True when there is room above to stand at full height. */
   canStand(): boolean {
-    const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, this.cfg.radius * 0.95, this.pos.y + 0.05, this.cfg.crouchHeight);
+    const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, this.radius * 0.95, this.pos.y + 0.05, this.cfg.crouchHeight);
     return ceil - this.pos.y >= this.cfg.height + 0.02;
   }
 
@@ -61,7 +65,7 @@ export class PlayerPhysics {
 
     // --- Horizontal acceleration
     const wishLen = Math.hypot(wishX, wishZ);
-    const accel = this.grounded ? (wishLen > 0.01 ? c.groundAccel : c.groundDecel) : (wishLen > 0.01 ? c.airAccel : c.airDecel);
+    const accel = this.grounded ? (wishLen > 0.01 ? c.groundAccel * this.accelScale : c.groundDecel * this.accelScale) : (wishLen > 0.01 ? c.airAccel : c.airDecel);
     const dvx = wishX - this.vel.x, dvz = wishZ - this.vel.z;
     const dvl = Math.hypot(dvx, dvz);
     const maxDv = accel * dt;
@@ -99,7 +103,7 @@ export class PlayerPhysics {
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
     const stepTop = this.pos.y + (this.grounded ? c.stepHeight : 0.12);
-    const res = this.world.resolveCylinder(this.pos, c.radius, this.height, stepTop);
+    const res = this.world.resolveCylinder(this.pos, this.radius, this.height, stepTop);
     if (res.hit) {
       this.hitWall = true;
       // Remove velocity into the wall so we slide along it instead of sticking.
@@ -112,7 +116,7 @@ export class PlayerPhysics {
 
     // Ceiling
     if (this.vel.y > 0) {
-      const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, c.radius, prevY, this.height);
+      const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, this.radius, prevY, this.height);
       if (this.pos.y + this.height > ceil) {
         this.pos.y = ceil - this.height;
         this.vel.y = 0;
@@ -122,7 +126,7 @@ export class PlayerPhysics {
 
     // Ground
     const maxTop = Math.max(prevY, this.pos.y) + (this.wasGrounded ? c.stepHeight : 0.05);
-    const ground = this.world.groundHeight(this.pos.x, this.pos.z, c.radius * 0.85, maxTop);
+    const ground = this.world.groundHeight(this.pos.x, this.pos.z, this.radius * 0.85, maxTop);
     if (this.vel.y <= 0 && this.pos.y <= ground) {
       if (!this.wasGrounded) {
         this.landedThisStep = true;

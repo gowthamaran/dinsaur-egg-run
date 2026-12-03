@@ -6,7 +6,7 @@ import { Animator, type AnimContext } from './PlayerAnimations';
 import { PlayerStateMachine } from './PlayerStateMachine';
 import { PlayerController } from './PlayerController';
 import { PlayerInteraction } from './PlayerInteraction';
-import { getVariant } from './CharacterVariants';
+import { getVariant, type CharacterVariant } from './CharacterVariants';
 import type { InputSnapshot } from '../core/InputManager';
 import type { EventBus } from '../core/EventBus';
 import type { CollisionManager } from '../world/CollisionManager';
@@ -15,8 +15,22 @@ import type { ParticleManager } from '../effects/ParticleManager';
 import type { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
 
 export interface Hazard { x: number; z: number; r: number; top: number }
+export type PlayerLifeState = 'ALIVE' | 'DEFEATED' | 'RESPAWNING';
+
+/** A ridden dinosaur (model is owned by Game; Player positions & animates it). */
+export interface Mount {
+  uid: string;
+  root: THREE.Object3D;
+  seat: number; // rider hip height above ground
+  radius: number;
+  speed: number;
+  animate(dt: number, speed: number, sprinting: boolean, time: number): void;
+}
 
 /** Aggregates the player's model, physics, controller, animation & interaction. */
+/** Rider hip height in the player rig when standing (seat offset reference). */
+const RIDER_HIP = 0.86;
+
 export class Player {
   model: PlayerModel;
   readonly physics: PlayerPhysics;
@@ -24,7 +38,14 @@ export class Player {
   readonly state = new PlayerStateMachine();
   readonly controller = new PlayerController();
   readonly interaction: PlayerInteraction;
-  health: number = PlayerConfig.maxHealth;
+  /** Phase 3: no health — one successful attack defeats the player. */
+  life: PlayerLifeState = 'ALIVE';
+  private lifeTimer = 0;
+  /** Return true to absorb a fatal hit (Shield power-up). */
+  onShield?: () => boolean;
+  /** Treadmill training: deck centre (player pinned) + belt speed. */
+  training: { deck: THREE.Vector3; speed: number } | null = null;
+  mount: Mount | null = null;
   facing = 0;
   private turnRate = 0;
   private phase = 0;
@@ -37,8 +58,7 @@ export class Player {
   private tmpF = new THREE.Vector3();
   private tmpR = new THREE.Vector3();
   hazards: Hazard[] = [];
-  /** Knocked out (health hit zero) — waiting to respawn at the base. */
-  defeated = false;
+  get defeated(): boolean { return this.life !== 'ALIVE'; }
 
   constructor(
     private scene: THREE.Scene,
@@ -58,9 +78,11 @@ export class Player {
     this.respawn(false);
   }
 
-  setVariant(id: number): void {
+  setVariant(id: number): void { this.setVariantDef(getVariant(id)); }
+
+  setVariantDef(v: CharacterVariant): void {
     const old = this.model;
-    this.model = new PlayerModel(getVariant(id));
+    this.model = new PlayerModel(v);
     this.model.root.position.copy(old.root.position);
     this.model.root.rotation.copy(old.root.rotation);
     old.dispose();
@@ -98,9 +120,10 @@ export class Player {
     const s = this.spawn;
     this.physics.teleport({ x: s.pos.x, y: s.pos.y + 0.05, z: s.pos.z });
     this.facing = this.targetFacing = s.yaw;
-    this.health = PlayerConfig.maxHealth;
-    this.defeated = false;
-    this.hitCooldown = 2; // brief spawn protection
+    this.life = 'RESPAWNING';
+    this.lifeTimer = 1.2; // brief spawn protection, controls restored immediately
+    this.hitCooldown = 1.2;
+    this.training = null;
     this.physics.height = PlayerConfig.height;
     this.controller.reset();
     this.state.reset();
@@ -108,31 +131,53 @@ export class Player {
     if (emit) this.bus.emit('player:reset', {});
   }
 
-  /** Apply a hit with knockback from a world point. */
-  hit(damage: number, fromX: number, fromZ: number): void {
-    if (this.hitCooldown > 0 || ['fallDown', 'lying', 'getUp'].includes(this.state.action)) return;
-    this.hitCooldown = 1.0;
-    this.health = Math.max(0, this.health - damage);
+  /**
+   * A successful attack (or lava) defeats the player instantly unless a shield
+   * absorbs it. Only the carried egg is lost (it returns to its nest).
+   * Returns true when the player was actually defeated.
+   */
+  kill(fromX: number, fromZ: number, cause = 'attack'): boolean {
+    if (this.life !== 'ALIVE' || this.hitCooldown > 0) return false;
     const dx = this.physics.pos.x - fromX, dz = this.physics.pos.z - fromZ;
     const d = Math.hypot(dx, dz) || 1;
-    this.physics.vel.x = (dx / d) * 6;
-    this.physics.vel.z = (dz / d) * 6;
-    this.physics.vel.y = 4.5;
+    if (this.onShield?.()) {
+      this.hitCooldown = 1.2;
+      this.physics.vel.x = (dx / d) * 7; this.physics.vel.z = (dz / d) * 7; this.physics.vel.y = 4;
+      this.physics.grounded = false;
+      this.particles.burst(this.position.clone().setY(this.position.y + 1.1), 18, [0x6ad8ff, 0xffffff], 3, 0.6, 0.08);
+      this.bus.emit('player:shield', { cause });
+      return false;
+    }
+    this.life = 'DEFEATED';
+    this.lifeTimer = 0.75; // short, non-graphic knock-down
+    this.training = null;
+    this.interaction.forceReturnEgg();
+    this.physics.vel.x = (dx / d) * 4; this.physics.vel.z = (dz / d) * 4; this.physics.vel.y = 3;
     this.physics.grounded = false;
-    this.state.startAction('hit');
-    this.particles.burst(this.position.clone().setY(this.position.y + 1.1), 10, [0xff6a6a, 0xffffff], 2.5, 0.5, 0.06);
-    this.bus.emit('player:hit', { damage });
+    this.state.startAction('fallDown');
+    this.particles.burst(this.position.clone().setY(this.position.y + 1.0), 14, [0xffffff, 0xffe08a, 0xd8d8e8], 2.5, 0.6, 0.08);
+    this.bus.emit('player:defeated', { cause });
+    return true;
   }
 
   update(dt: number, input: InputSnapshot, cam: ThirdPersonCamera): void {
     this.time += dt;
     this.hitCooldown -= dt;
     const st = this.state;
+    if (this.life === 'DEFEATED') {
+      this.lifeTimer -= dt;
+      if (this.lifeTimer <= 0) { this.respawn(); return; }
+    } else if (this.life === 'RESPAWNING') {
+      this.lifeTimer -= dt;
+      if (this.lifeTimer <= 0) this.life = 'ALIVE';
+    }
+    if (this.training && this.life === 'ALIVE') { this.updateTraining(dt); return; }
 
     // ---- discrete actions
-    if (input.interactPressed && st.canInteract() && !this.interaction.busy) this.interaction.interact();
+    const alive = this.life !== 'DEFEATED';
+    if (alive && input.interactPressed && st.canInteract() && !this.interaction.busy && !this.mount) this.interaction.interact();
     if (input.dropPressed) this.interaction.drop();
-    if (input.emotePressed && st.action === 'none' && this.physics.grounded && this.physics.horizontalSpeed < 0.5) {
+    if (alive && !this.mount && input.emotePressed && st.action === 'none' && this.physics.grounded && this.physics.horizontalSpeed < 0.5) {
       st.startAction(input.emotePressed === 'wave' ? 'wave' : 'celebrate');
     }
     if (input.jumpPressed && st.canJump()) this.physics.queueJump();
@@ -142,15 +187,23 @@ export class Player {
     cam.right(this.tmpR);
     // Crouch: can't stand up under a low ceiling (tunnel) — stay crouched.
     this.controller.forceCrouch = this.physics.height < PlayerConfig.height && !this.physics.canStand();
-    this.controller.compute(input, this.tmpF, this.tmpR, !!this.interaction.carried, this.physics.inWater, dt, st.canMove());
-    this.physics.height = this.controller.gait === 'sneak' && this.physics.grounded ? PlayerConfig.crouchHeight : (this.physics.height < PlayerConfig.height && !this.physics.canStand() ? PlayerConfig.crouchHeight : PlayerConfig.height);
+    this.controller.mountSpeed = this.mount ? this.mount.speed : 0;
+    if (this.mount) { input.sneak = false; this.controller.forceCrouch = false; }
+    this.controller.compute(input, this.tmpF, this.tmpR, !!this.interaction.carried, this.physics.inWater, dt, st.canMove() && alive);
+    this.physics.radius = this.mount ? this.mount.radius : PlayerConfig.radius;
+    this.physics.accelScale = Math.max(1, (this.mount ? this.mount.speed : this.controller.baseRun) / 7);
+    if (this.mount) this.physics.height = Math.max(PlayerConfig.height, this.mount.seat + 1.0);
+    else this.physics.height = this.controller.gait === 'sneak' && this.physics.grounded ? PlayerConfig.crouchHeight : (this.physics.height < PlayerConfig.height && !this.physics.canStand() ? PlayerConfig.crouchHeight : PlayerConfig.height);
     let wish = this.controller.wish;
     if (st.actionLocksMovement) wish = this.override ?? new THREE.Vector3();
     if (st.action === 'stumble') wish = wish.clone().multiplyScalar(0.4);
     this.override = null;
 
     // ---- physics (fixed sub-steps for frame-rate independence)
-    const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+    // Sub-steps: at least 60 Hz and never more than 0.25 m of travel per step
+    // so very fast players can't tunnel through thin colliders.
+    const travel = Math.max(Math.hypot(wish.x, wish.z), this.physics.horizontalSpeed);
+    const steps = Math.min(12, Math.max(1, Math.ceil(dt * 60), Math.ceil((dt * travel) / 0.25)));
     const h = dt / steps;
     let landed = false, landSpeed = 0, jumped = false;
     for (let i = 0; i < steps; i++) {
@@ -179,7 +232,7 @@ export class Player {
     // ---- hazards
     for (const hz of this.hazards) {
       const d = Math.hypot(this.physics.pos.x - hz.x, this.physics.pos.z - hz.z);
-      if (d < hz.r + PlayerConfig.radius * 0.5 && this.physics.pos.y < hz.top) this.hit(10, hz.x, hz.z);
+      if (d < hz.r + PlayerConfig.radius * 0.5 && this.physics.pos.y < hz.top) this.kill(hz.x, hz.z, 'lava');
     }
 
     // ---- action bookkeeping
@@ -187,13 +240,6 @@ export class Player {
 
     // ---- recovery: fell out of the map or ran out of health
     if (this.physics.pos.y < PlayerConfig.killY) this.respawn();
-    if (this.health <= 0 && !this.defeated) {
-      // Defeat: drop the egg (it returns to its nest), fall over, then get up at the base.
-      this.defeated = true;
-      this.interaction.forceReturnEgg();
-      st.startAction('fallDown');
-      this.bus.emit('player:defeated', {});
-    }
 
     // ---- animation
     const speed = this.physics.horizontalSpeed;
@@ -203,6 +249,7 @@ export class Player {
       grounded: this.physics.grounded, speed, verticalVel: this.physics.vel.y, turnRate: this.turnRate,
       gait: this.controller.gait, hasMoveInput: this.controller.hasMoveInput, carrying: !!this.interaction.carried, inWater: this.physics.inWater, dt,
     });
+    if (this.mount && st.action === 'none') { st.animName = 'ride'; st.displayAnim = 'ride'; }
     this.animator.play(st.animName, st.animBlend, st.restartAnim);
     st.restartAnim = false;
     this.animator.approachTarget = !this.interaction.carried && this.interaction.nearEggDistance() < 2.6 && st.action === 'none' ? 1 : 0;
@@ -211,9 +258,35 @@ export class Player {
     this.animator.update(dt, ctx);
 
     this.syncModel();
+    if (this.mount) {
+      this.mount.root.position.set(this.physics.pos.x, this.physics.pos.y, this.physics.pos.z);
+      this.mount.root.rotation.y = this.facing;
+      this.mount.animate(dt, speed, this.controller.sprinting, this.time);
+      this.model.root.position.y += this.mount.seat - RIDER_HIP;
+    }
     this.model.root.updateMatrixWorld(true);
     this.interaction.update(dt);
     this.effects(dt, speed);
+  }
+
+  /** Pinned to the treadmill deck: feet keep running, the belt carries them back. */
+  private updateTraining(dt: number): void {
+    const t = this.training!;
+    this.physics.teleport({ x: t.deck.x, y: t.deck.y, z: t.deck.z });
+    this.physics.grounded = true;
+    this.facing = this.targetFacing = Math.PI; // face the console
+    this.turnRate = 0;
+    const speed = t.speed;
+    const stride = 1.4 + speed * 0.17;
+    this.phase = (this.phase + (speed * dt) / stride) % 1;
+    this.state.update({ grounded: true, speed, verticalVel: 0, turnRate: 0, gait: speed > 8 ? 'sprint' : 'run', hasMoveInput: true, carrying: false, inWater: false, dt });
+    this.animator.play(this.state.animName, this.state.animBlend, false);
+    this.animator.approachTarget = 0;
+    this.animator.facingLean = 0;
+    this.animator.update(dt, { time: this.time, phase: this.phase, speed, turnRate: 0, verticalVel: 0 });
+    this.syncModel();
+    this.model.root.updateMatrixWorld(true);
+    this.controller.stamina = Math.min(this.controller.maxStamina, this.controller.stamina + 18 * dt);
   }
 
   private onLand(v: number, cam: ThirdPersonCamera): void {
@@ -222,8 +295,7 @@ export class Player {
     const n = Math.min(22, 4 + Math.floor(v * 0.9));
     this.particles.burst(this.feet(), n, [0xd8c8a0, 0xc8b890, 0xb8a878], 1 + v * 0.08, 0.5, 0.07);
     if (v > c.hardLandingVelocity) cam.addShake(Math.min(1, v / 25));
-    if (v > c.fallDamageVelocity) {
-      this.health = Math.max(0, this.health - c.fallDamage);
+    if (v > c.fallDamageVelocity && !this.mount) {
       this.interaction.drop();
       this.state.startAction('fallDown');
     } else if (v > c.stumbleVelocity && this.state.action === 'none') {
@@ -240,10 +312,7 @@ export class Player {
       if (st.action === 'fallDown') { st.startAction('lying'); return; }
       st.action = 'none';
     }
-    if (st.action === 'lying' && st.actionTime > (this.defeated ? 1.5 : 0.7)) {
-      if (this.defeated) this.respawn();
-      st.startAction('getUp');
-    }
+    if (st.action === 'lying' && st.actionTime > 0.7) st.startAction('getUp');
   }
 
   private feet(): THREE.Vector3 {
@@ -252,7 +321,7 @@ export class Player {
 
   private effects(dt: number, speed: number): void {
     // Running dust: small puffs on footfalls.
-    if (this.physics.grounded && speed > 4.6) {
+    if (this.physics.grounded && speed > 4.6 && !this.mount) {
       this.dustTimer -= dt;
       if (this.dustTimer <= 0) {
         this.dustTimer = 0.62 / (speed / 2.2);
@@ -277,6 +346,7 @@ export class Player {
   get sneaking(): boolean { return this.controller.gait === 'sneak' && this.physics.grounded; }
 
   get isSprinting(): boolean { return this.controller.sprinting && this.physics.horizontalSpeed > 6; }
+  get alive(): boolean { return this.life !== 'DEFEATED'; }
 
   /** Expose movement speed config used by the debug panel. */
   get debugSpeed(): number { return this.physics.horizontalSpeed; }

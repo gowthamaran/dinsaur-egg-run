@@ -15,6 +15,7 @@ export class MobileControls {
   private lookId: number | null = null;
   private lookLast = { x: 0, y: 0 };
   private act: HTMLElement;
+  private aux: HTMLElement;
   private drop: HTMLElement;
   private sneakBtn: HTMLElement;
   private sneakOn = false;
@@ -30,14 +31,15 @@ export class MobileControls {
         <div class="mb jump" aria-label="Jump">${icon('jump')}</div>
         <div class="mb sprint" aria-label="Sprint">${icon('run')}</div>
         <div class="mb sneak" aria-label="Crouch">${icon('sneak')}</div>
-        <div class="mb act" aria-label="Interact">${icon('hand')}<span></span></div>
+        <div class="mb act" aria-label="Interact"><b class="ai">${icon('hand')}</b><span></span></div>
         <div class="mb drop" aria-label="Drop egg">${icon('drop')}</div>
+        <div class="mb aux" aria-label="Dismount">${icon('dismount')}</div>
       </div>`;
     parent.appendChild(this.root);
     const q = (s: string) => this.root.querySelector(s) as HTMLElement;
     const joyZone = q('.joy-zone'), lookZone = q('.look-zone');
     this.joy = q('.joy'); this.knob = q('.joy i');
-    this.act = q('.mb.act'); this.drop = q('.mb.drop'); this.sneakBtn = q('.mb.sneak');
+    this.act = q('.mb.act'); this.drop = q('.mb.drop'); this.aux = q('.mb.aux'); this.sneakBtn = q('.mb.sneak');
     this.resetJoy();
 
     joyZone.addEventListener('pointerdown', (e) => {
@@ -102,6 +104,7 @@ export class MobileControls {
     });
     this.button(this.act, () => { this.input.virtual.interactPressed = true; });
     this.button(this.drop, () => { this.input.virtual.dropPressed = true; });
+    this.button(this.aux, () => { this.onAux?.(); });
 
     // Block pinch-zoom / double-tap zoom gestures during gameplay.
     const block = (e: Event) => e.preventDefault();
@@ -137,13 +140,25 @@ export class MobileControls {
     this.joy.classList.remove('active');
   }
 
+  onAux?: () => void;
   private lastLabel = '';
-  /** Contextual action button: label is a short verb ('' hides it). */
-  update(label: string, carrying: boolean): void {
+  private lastIcon = '';
+  private lastAux = '';
+  /** Contextual action button: icon + short verb ('' hides it). Aux = dismount / stop. */
+  update(label: string, actIcon: string, carrying: boolean, aux: string): void {
     this.act.classList.toggle('show', !!label);
     if (label !== this.lastLabel) { this.lastLabel = label; (this.act.querySelector('span') as HTMLElement).textContent = label; }
+    if (actIcon && actIcon !== this.lastIcon) { this.lastIcon = actIcon; (this.act.querySelector('.ai') as HTMLElement).innerHTML = icon(actIcon); }
     this.drop.classList.toggle('show', carrying);
+    if (aux !== this.lastAux) {
+      this.lastAux = aux;
+      this.aux.classList.toggle('show', !!aux);
+      if (aux) this.aux.innerHTML = icon(aux === 'stop' ? 'close' : 'dismount');
+    }
   }
+
+  /** Scale all touch buttons (settings). */
+  setScale(k: number): void { this.root.style.setProperty('--bscale', String(k)); }
 
   /** Sync crouch toggle with forced state (e.g. after respawn). */
   setSneak(on: boolean): void {

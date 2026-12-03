@@ -287,6 +287,10 @@ const SPECS: EggSpec[] = [
     { x: -6.6, y: 2, z: -1, w: 3.4, h: 6, d: 1, c: 0xf8f4ec, rz: 0.3 }, { x: -8, y: 3.4, z: -1, w: 2, h: 4, d: 0.8, c: 0xf8f4ec, rz: 0.5 },
     { x: 6.6, y: 2, z: -1, w: 3.4, h: 6, d: 1, c: 0xf8f4ec, rz: -0.3 }, { x: 8, y: 3.4, z: -1, w: 2, h: 4, d: 0.8, c: 0xf8f4ec, rz: -0.5 }] },
   { id: 60, name: 'Nebula Spiral', rarity: 'Legendary', pattern: stars(swirl(0x2a1a5a, 0x8a3ae0, 2, 2.4, true), 0xffffff, 0.04) },
+  // ---- Boss eggs (unique rewards)
+  { id: 61, name: 'Titan Rex Egg', rarity: 'Legendary', pattern: cracks(0x2a1a16, 0xff6a1e, 2.4, 0.11), extras: spikes(0x3a2a26, 8) },
+  { id: 62, name: 'Frost Colossus Egg', rarity: 'Epic', pattern: cells([0xb8e8f8, 0xd8f8ff, 0x8ad0f0], 2.6, 0x3a8ae0), extras: crystals(0xd8f8ff, 9, true, 1) },
+  { id: 63, name: 'Cosmic Emperor Egg', rarity: 'Legendary', pattern: stars(swirl(0x1a1040, 0xb08aff, 3, 2.2, true), 0xffffff, 0.07), extras: horns(0xf2e8ff) },
 ];
 
 export const EGG_TYPES: EggTypeDef[] = SPECS.map(({ id, name }) => ({ id, name, rarity: monsterForEgg(id).rarity, monsterId: monsterForEgg(id).id }));

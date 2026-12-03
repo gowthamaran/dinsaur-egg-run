@@ -338,6 +338,27 @@ def({
     rot(p, 'forearmL', -0.5 * e); rot(p, 'forearmR', -0.3 * e);
   },
 });
+/** Seated astride a dinosaur: legs splayed around the body, hands on the neck. */
+def({
+  name: 'ride', loop: true,
+  sample(p, _t, c) {
+    neutral(p);
+    const bob = Math.sin(c.phase * TAU * 2) * Math.min(1, c.speed / 8);
+    for (const s of ['L', 'R'] as const) {
+      const sign = s === 'L' ? 1 : -1;
+      rot(p, `thigh${s}`, -1.25, 0, sign * 0.55);
+      rot(p, `lowerLeg${s}`, 1.35 + bob * 0.1);
+      rot(p, `foot${s}`, -0.2);
+      rot(p, `upperArm${s}`, -0.95 + bob * 0.05, 0, sign * 0.2);
+      rot(p, `forearm${s}`, -0.6);
+    }
+    rot(p, 'pelvis', 0.05 + bob * 0.04);
+    rot(p, 'torso', 0.22 + Math.min(0.2, c.speed * 0.012));
+    rot(p, 'head', -0.25, Math.sin(c.time * 0.8) * 0.15);
+    rot(p, 'cape', 0.4 + Math.min(0.9, c.speed * 0.06));
+    p[FIX] = 0;
+  },
+});
 /** Lying on the back. */
 function lying(p: Pose, k: number, t: number): void {
   rot(p, 'pelvis', -1.45 * k);

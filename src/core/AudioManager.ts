@@ -3,7 +3,7 @@
  * are short procedural blips so the bundle stays small and mobile-friendly.
  * The AudioContext is created lazily on the first user gesture.
  */
-export type Sfx = 'steal' | 'roar' | 'roarBig' | 'alert' | 'hatch' | 'crack' | 'coin' | 'buy' | 'sell' | 'hit' | 'step' | 'stepHeavy' | 'deposit' | 'deny' | 'click' | 'escape' | 'defeat';
+export type Sfx = 'steal' | 'roar' | 'roarBig' | 'alert' | 'hatch' | 'crack' | 'coin' | 'buy' | 'sell' | 'hit' | 'step' | 'stepHeavy' | 'deposit' | 'deny' | 'click' | 'escape' | 'defeat' | 'levelUp' | 'powerup' | 'shield' | 'evolve' | 'warn' | 'xp' | 'unlock';
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -112,6 +112,13 @@ export class AudioManager {
       case 'deny': this.tone(200, 0.15, 'square', 0.1 * v, 150); break;
       case 'click': this.tone(1200, 0.03, 'square', 0.05 * v); break;
       case 'escape': [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.14, 'triangle', 0.12 * v, undefined, i * 0.07)); break;
+      case 'levelUp': [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.16, 'square', 0.09 * v, undefined, i * 0.06)); break;
+      case 'powerup': this.tone(440, 0.3, 'triangle', 0.13 * v, 1320); break;
+      case 'shield': this.tone(1200, 0.25, 'sine', 0.16 * v, 400); this.noise(0.2, 0.12 * v, 4000); break;
+      case 'evolve': [392, 523, 659, 784, 1047, 1568].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.11 * v, undefined, i * 0.1)); break;
+      case 'warn': this.tone(320, 0.12, 'sawtooth', 0.09 * v, 260); break;
+      case 'xp': this.tone(1568, 0.05, 'triangle', 0.04 * v); break;
+      case 'unlock': this.tone(523, 0.1, 'square', 0.1 * v); this.tone(784, 0.1, 'square', 0.1 * v, undefined, 0.08); this.tone(1047, 0.2, 'triangle', 0.12 * v, undefined, 0.16); break;
       case 'defeat': [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.13 * v, undefined, i * 0.14)); break;
     }
   }
