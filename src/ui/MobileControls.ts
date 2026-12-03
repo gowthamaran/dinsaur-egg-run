@@ -1,5 +1,5 @@
 import type { InputManager } from '../core/InputManager';
-import type { InteractionKind } from '../player/PlayerInteraction';
+import { icon } from './Icons';
 
 /**
  * Multitouch controls: floating left joystick, right-side swipe-to-look,
@@ -27,11 +27,11 @@ export class MobileControls {
       <div class="look-zone"></div>
       <div class="joy-zone"><div class="joy"><i></i></div></div>
       <div class="mbtns">
-        <div class="mb jump">JUMP</div>
-        <div class="mb sprint">RUN</div>
-        <div class="mb sneak">SNEAK</div>
-        <div class="mb act">STEAL</div>
-        <div class="mb drop">DROP</div>
+        <div class="mb jump" aria-label="Jump">${icon('jump')}</div>
+        <div class="mb sprint" aria-label="Sprint">${icon('run')}</div>
+        <div class="mb sneak" aria-label="Crouch">${icon('sneak')}</div>
+        <div class="mb act" aria-label="Interact">${icon('hand')}<span></span></div>
+        <div class="mb drop" aria-label="Drop egg">${icon('drop')}</div>
       </div>`;
     parent.appendChild(this.root);
     const q = (s: string) => this.root.querySelector(s) as HTMLElement;
@@ -137,11 +137,19 @@ export class MobileControls {
     this.joy.classList.remove('active');
   }
 
-  update(kind: InteractionKind, carrying: boolean): void {
-    const label = kind === 'steal' ? 'STEAL' : kind === 'place' ? 'PLACE' : kind === 'deposit' ? 'STASH' : '';
+  private lastLabel = '';
+  /** Contextual action button: label is a short verb ('' hides it). */
+  update(label: string, carrying: boolean): void {
     this.act.classList.toggle('show', !!label);
-    if (label && this.act.textContent !== label) this.act.textContent = label;
+    if (label !== this.lastLabel) { this.lastLabel = label; (this.act.querySelector('span') as HTMLElement).textContent = label; }
     this.drop.classList.toggle('show', carrying);
+  }
+
+  /** Sync crouch toggle with forced state (e.g. after respawn). */
+  setSneak(on: boolean): void {
+    this.sneakOn = on;
+    this.input.virtual.sneak = on;
+    this.sneakBtn.classList.toggle('on', on);
   }
 
   releaseAll(): void {

@@ -24,6 +24,14 @@ export class PlayerPhysics {
   private jumping = false;
 
   constructor(readonly world: CollisionManager, private cfg = PlayerConfig) {}
+  /** Current collider height (shorter while crouched). */
+  height: number = PlayerConfig.height;
+
+  /** True when there is room above to stand at full height. */
+  canStand(): boolean {
+    const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, this.cfg.radius * 0.95, this.pos.y + 0.05, this.cfg.crouchHeight);
+    return ceil - this.pos.y >= this.cfg.height + 0.02;
+  }
 
   get jumpVelocity(): number {
     return Math.sqrt(2 * this.cfg.gravity * this.cfg.jumpHeight);
@@ -91,7 +99,7 @@ export class PlayerPhysics {
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
     const stepTop = this.pos.y + (this.grounded ? c.stepHeight : 0.12);
-    const res = this.world.resolveCylinder(this.pos, c.radius, c.height, stepTop);
+    const res = this.world.resolveCylinder(this.pos, c.radius, this.height, stepTop);
     if (res.hit) {
       this.hitWall = true;
       // Remove velocity into the wall so we slide along it instead of sticking.
@@ -104,9 +112,9 @@ export class PlayerPhysics {
 
     // Ceiling
     if (this.vel.y > 0) {
-      const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, c.radius, prevY, c.height);
-      if (this.pos.y + c.height > ceil) {
-        this.pos.y = ceil - c.height;
+      const ceil = this.world.ceilingHeight(this.pos.x, this.pos.z, c.radius, prevY, this.height);
+      if (this.pos.y + this.height > ceil) {
+        this.pos.y = ceil - this.height;
         this.vel.y = 0;
         this.jumping = false;
       }

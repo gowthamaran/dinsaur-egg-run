@@ -4,6 +4,13 @@ import { createPlatformAdapter } from './platform/PlatformAdapter';
 
 async function boot(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
+  if (location.search.includes('gallery')) {
+    // Developer-only monster gallery (lazy chunk, never loaded in normal play).
+    document.getElementById('loading')?.classList.add('done');
+    const { startGallery } = await import('./dev/MonsterGallery');
+    startGallery(canvas);
+    return;
+  }
   const ui = document.getElementById('ui') as HTMLElement;
   const loading = document.getElementById('loading') as HTMLElement;
   const bar = document.getElementById('loadbar') as HTMLElement;

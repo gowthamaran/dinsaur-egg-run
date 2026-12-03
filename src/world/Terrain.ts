@@ -3,14 +3,16 @@ import { hash2, shade } from '../core/AssetManager';
 import type { CollisionManager } from './CollisionManager';
 
 /** Original 16px block textures, packed in one 128×64 atlas (8×4 tiles). */
-export type BlockType = 'grass' | 'dirt' | 'stone' | 'planks' | 'log' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactus' | 'mossy' | 'darkStone';
+export type BlockType = 'grass' | 'dirt' | 'stone' | 'planks' | 'log' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactus' | 'mossy' | 'darkStone' | 'snow' | 'ice' | 'sandstone' | 'lava' | 'mud' | 'baseTile' | 'baseTile2' | 'crystal' | 'obsidian' | 'fence';
 
 const TILE = 16;
-const ATLAS_W = 128, ATLAS_H = 64;
-type TileName = 'grassTop' | 'grassSide' | 'dirt' | 'stone' | 'planks' | 'logSide' | 'logTop' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactusSide' | 'cactusTop' | 'mossy' | 'darkStone' | 'strawTop';
+const ATLAS_W = 128, ATLAS_H = 128;
+type TileName = 'grassTop' | 'grassSide' | 'dirt' | 'stone' | 'planks' | 'logSide' | 'logTop' | 'leaves' | 'sand' | 'straw' | 'brick' | 'cactusSide' | 'cactusTop' | 'mossy' | 'darkStone' | 'strawTop' | 'snowTop' | 'snowSide' | 'ice' | 'sandstone' | 'lava' | 'mud' | 'baseTile' | 'baseTile2' | 'crystal' | 'obsidian' | 'fence';
 const TILE_POS: Record<TileName, [number, number]> = {
   grassTop: [0, 0], grassSide: [1, 0], dirt: [2, 0], stone: [3, 0], planks: [4, 0], logSide: [5, 0], logTop: [6, 0], leaves: [7, 0],
   sand: [0, 1], straw: [1, 1], brick: [2, 1], cactusSide: [3, 1], cactusTop: [4, 1], mossy: [5, 1], darkStone: [6, 1], strawTop: [7, 1],
+  snowTop: [0, 2], snowSide: [1, 2], ice: [2, 2], sandstone: [3, 2], lava: [4, 2], mud: [5, 2], baseTile: [6, 2], baseTile2: [7, 2],
+  crystal: [0, 3], obsidian: [1, 3], fence: [2, 3],
 };
 const BLOCK_FACES: Record<BlockType, [TileName, TileName, TileName]> = {
   // side, top, bottom
@@ -26,6 +28,16 @@ const BLOCK_FACES: Record<BlockType, [TileName, TileName, TileName]> = {
   cactus: ['cactusSide', 'cactusTop', 'cactusTop'],
   mossy: ['mossy', 'grassTop', 'stone'],
   darkStone: ['darkStone', 'darkStone', 'darkStone'],
+  snow: ['snowSide', 'snowTop', 'dirt'],
+  ice: ['ice', 'ice', 'ice'],
+  sandstone: ['sandstone', 'sand', 'sandstone'],
+  lava: ['lava', 'lava', 'lava'],
+  mud: ['mud', 'mud', 'dirt'],
+  baseTile: ['stone', 'baseTile', 'stone'],
+  baseTile2: ['stone', 'baseTile2', 'stone'],
+  crystal: ['crystal', 'crystal', 'crystal'],
+  obsidian: ['obsidian', 'obsidian', 'obsidian'],
+  fence: ['fence', 'fence', 'fence'],
 };
 
 function paintAtlas(): HTMLCanvasElement {
@@ -78,6 +90,17 @@ function paintAtlas(): HTMLCanvasElement {
   tile('cactusTop', (x, y, n) => (x === 0 || y === 0 || x === 15 || y === 15 ? 0x2a7a2a : v(0x4ab84a, n, 0.08)));
   tile('mossy', (x, y, n) => (y < 3 + hash2(x, 3) * 3 ? v(0x5aa83a, n) : v(0x8a8a90, n, 0.1)));
   tile('darkStone', (x, y, n) => v(0x5e5e68, n, 0.12));
+  tile('snowTop', (x, y, n) => (n > 0.92 ? 0xdce8f4 : v(0xf4f8fc, n, 0.04)));
+  tile('snowSide', (x, y, n) => (y < 4 + hash2(x, 5, 2) * 2 ? v(0xf4f8fc, n, 0.04) : n > 0.88 ? 0x7a5636 : v(0x96683e, n, 0.1)));
+  tile('ice', (x, y, n) => ((x + y) % 7 === 0 ? 0xe8f8ff : v(0x9ad8f0, n, 0.06)));
+  tile('sandstone', (x, y, n) => (y % 5 === 0 ? 0xc8a060 : v(0xe0bc78, n, 0.06)));
+  tile('lava', (x, y, n) => (n > 0.75 ? 0xffd040 : n < 0.2 ? 0xc83a10 : v(0xff7a1e, n, 0.1)));
+  tile('mud', (x, y, n) => (n > 0.85 ? 0x4a3a22 : v(0x6a5232, n, 0.1)));
+  tile('baseTile', (x, y, n) => (x === 0 || y === 0 ? 0x4a7a9a : v(0x7ab8d8, n, 0.05)));
+  tile('baseTile2', (x, y, n) => (x === 0 || y === 0 ? 0x5a8a5a : v(0x9ad8a0, n, 0.05)));
+  tile('crystal', (x, y, n) => ((x * 2 + y) % 9 === 0 ? 0xffffff : v(0xb08af0, n, 0.12)));
+  tile('obsidian', (x, y, n) => (n > 0.9 ? 0x6a4a8a : v(0x26222e, n, 0.15)));
+  tile('fence', (x, y, n) => (x < 2 || x > 13 ? 0x8a5a2e : y % 5 === 1 ? 0xf2f2f2 : v(0xe8d8b0, n, 0.05)));
   return c;
 }
 
@@ -150,27 +173,60 @@ export class Terrain {
 
   /** Build instanced meshes + collision. Interior cubes are culled. */
   build(world: CollisionManager): void {
-    const byType = new Map<BlockType, THREE.Matrix4[]>();
-    const m = new THREE.Matrix4();
-    const solid = (x: number, y: number, z: number) => this.cubes.has(`${x},${y},${z}`) && this.get(x, y, z) !== 'leaves';
+    // Face-culled, chunked meshes: only faces touching air are emitted, and each
+    // 16×16 chunk is its own mesh so off-screen terrain is frustum-culled.
+    const CH = 24;
+    const CASTERS = new Set<BlockType>(['leaves', 'log', 'brick', 'cactus']);
+    const chunks = new Map<string, { pos: number[]; nor: number[]; uv: number[] }>();
+    const occludes = (self: BlockType, x: number, y: number, z: number) => {
+      const n = this.cubes.get(`${x},${y},${z}`);
+      return n !== undefined && (n !== 'leaves' || self === 'leaves');
+    };
+    // Face corner layouts: [normal, 4 corners (x,y,z offsets), tile slot (0 side, 1 top, 2 bottom)]
+    const FACES: Array<[[number, number, number], number[][], number]> = [
+      [[1, 0, 0], [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], 0],
+      [[-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], 0],
+      [[0, 1, 0], [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], 1],
+      [[0, -1, 0], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], 2],
+      [[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], 0],
+      [[0, 0, -1], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], 0],
+    ];
+    const CORNER_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
     for (const [k, t] of this.cubes) {
       const [x, y, z] = k.split(',').map(Number);
-      const hidden = solid(x + 1, y, z) && solid(x - 1, y, z) && solid(x, y + 1, z) && solid(x, y - 1, z) && solid(x, y, z + 1) && solid(x, y, z - 1);
-      if (hidden) continue;
-      if (!byType.has(t)) byType.set(t, []);
-      byType.get(t)!.push(m.clone().makeTranslation(x, y, z));
+      const ck = `${Math.floor(x / CH)},${Math.floor(z / CH)},${CASTERS.has(t) ? 1 : 0}`;
+      let c = chunks.get(ck);
+      const tiles = BLOCK_FACES[t];
+      for (const [n, corners, slot] of FACES) {
+        if (occludes(t, x + n[0], y + n[1], z + n[2])) continue;
+        if (!c) { c = { pos: [], nor: [], uv: [] }; chunks.set(ck, c); }
+        const tile = tiles[slot];
+        const quad = corners.map((cc, i) => {
+          const [u, v] = tileUV(tile, CORNER_UV[i][0], CORNER_UV[i][1]);
+          return [x + cc[0], y + cc[1], z + cc[2], u, v];
+        });
+        for (const i of [0, 1, 2, 0, 2, 3]) {
+          const q = quad[i];
+          c.pos.push(q[0], q[1], q[2]);
+          c.nor.push(n[0], n[1], n[2]);
+          c.uv.push(q[3], q[4]);
+        }
+      }
     }
-    for (const [t, mats] of byType) {
-      const g = blockGeometry(t);
+    for (const [ck, c] of chunks) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(c.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(c.nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(c.uv, 2));
+      g.computeBoundingSphere();
       this.geos.push(g);
-      const mesh = new THREE.InstancedMesh(g, this.material, mats.length);
-      mats.forEach((mm, i) => mesh.setMatrixAt(i, mm));
+      const mesh = new THREE.Mesh(g, this.material);
       mesh.receiveShadow = true;
-      mesh.castShadow = t === 'leaves' || t === 'log' || t === 'brick' || t === 'cactus';
-      mesh.name = `blocks_${t}`;
-      mesh.computeBoundingSphere();
+      mesh.castShadow = ck.endsWith(',1');
+      mesh.name = `chunk_${ck}`;
       this.group.add(mesh);
     }
+    const m = new THREE.Matrix4();
     // Scaled extras grouped by type & size
     const extraGroups = new Map<string, typeof this.extras>();
     for (const e of this.extras) {

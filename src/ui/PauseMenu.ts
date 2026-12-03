@@ -1,16 +1,11 @@
 import { CHARACTER_VARIANTS } from '../player/CharacterVariants';
 import { EGG_TYPES, RARITY_COLORS } from '../entities/EggTypes';
 
-export interface Settings {
-  sensitivity: number;
-  invertY: boolean;
-  renderScale: number;
-  shadows: boolean;
-  cameraShake: boolean;
-  walkToggle: boolean;
-}
+import type { Settings } from '../economy/SaveManager';
+import { MONSTERS } from '../monsters/MonsterRegistry';
+export type { Settings };
 
-type Tab = 'chars' | 'eggs' | 'settings' | 'controls';
+type Tab = 'chars' | 'eggs' | 'monsters' | 'settings' | 'controls';
 
 /** Pause overlay with character select, egg gallery, settings and controls. */
 export class PauseMenu {
@@ -46,7 +41,8 @@ export class PauseMenu {
     tabs.className = 'tabs';
     this.tabs = {
       chars: this.btn('Explorers', 'btn ghost', () => this.show('chars')),
-      eggs: this.btn('Egg Gallery', 'btn ghost', () => this.show('eggs')),
+      eggs: this.btn('Eggs', 'btn ghost', () => this.show('eggs')),
+      monsters: this.btn('Monsters', 'btn ghost', () => this.show('monsters')),
       settings: this.btn('Settings', 'btn ghost', () => this.show('settings')),
       controls: this.btn('Controls', 'btn ghost', () => this.show('controls')),
     };
@@ -82,6 +78,7 @@ export class PauseMenu {
     this.body.innerHTML = '';
     if (tab === 'chars') this.renderChars();
     if (tab === 'eggs') this.renderEggs();
+    if (tab === 'monsters') this.renderMonsters();
     if (tab === 'settings') this.renderSettings();
     if (tab === 'controls') this.renderControls();
   }
@@ -125,6 +122,32 @@ export class PauseMenu {
     this.body.append(info, grid);
   }
 
+  monsterThumb?: (id: number) => string;
+  discoveredMonsters?: () => Set<number>;
+  onResetProgress?: () => void;
+
+  private renderMonsters(): void {
+    const found = this.discoveredMonsters?.() ?? new Set<number>();
+    const info = document.createElement('p');
+    info.style.cssText = 'margin:0 0 10px;font-weight:700';
+    info.textContent = `Hatched ${found.size} / ${MONSTERS.length} monster species. Each egg type hatches one species.`;
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    for (const m of MONSTERS) {
+      const has = found.has(m.id);
+      const card = document.createElement('div');
+      card.className = 'card' + (has ? '' : ' locked');
+      card.innerHTML = `<img alt=""><div>${has ? m.name : '???'}</div><div class="r" style="color:${RARITY_COLORS[m.rarity]}">#${String(m.id).padStart(2, '0')} ${m.rarity}</div>`;
+      const img = card.querySelector('img') as HTMLImageElement;
+      if (has && this.monsterThumb) {
+        const id = m.id;
+        setTimeout(() => { img.src = this.monsterThumb!(id); }, 10);
+      } else img.src = this.eggThumb(m.eggId);
+      grid.appendChild(card);
+    }
+    this.body.append(info, grid);
+  }
+
   private renderSettings(): void {
     const s = this.settings;
     const wrap = document.createElement('div');
@@ -155,6 +178,15 @@ export class PauseMenu {
     toggle('Shadows', () => s.shadows, (v) => (s.shadows = v));
     toggle('Camera shake (hard landings)', () => s.cameraShake, (v) => (s.cameraShake = v));
     toggle('Walk instead of run (keyboard)', () => s.walkToggle, (v) => (s.walkToggle = v));
+    toggle('Sound effects', () => s.sfx, (v) => (s.sfx = v));
+    toggle('Chase music', () => s.music, (v) => (s.music = v));
+    const reset = this.btn('Reset all progress', 'btn red', () => {
+      if (reset.dataset.confirm) { this.onResetProgress?.(); reset.textContent = 'Progress reset'; return; }
+      reset.dataset.confirm = '1';
+      reset.textContent = 'Tap again to erase coins & monsters';
+    });
+    reset.style.marginTop = '12px';
+    wrap.appendChild(reset);
     this.body.appendChild(wrap);
   }
 
@@ -168,12 +200,13 @@ export class PauseMenu {
         <div><span class="key">Wheel</span> — zoom</div>
         <div><span class="key">Space</span> — jump (hold for higher)</div>
         <div><span class="key">Shift</span> — sprint (uses stamina)</div>
-        <div><span class="key">Ctrl</span> / <span class="key">C</span> — sneak</div>
-        <div><span class="key">E</span> — steal / place / stash egg</div>
+        <div><span class="key">Ctrl</span> / <span class="key">C</span> — crouch &amp; sneak (quieter, harder to spot)</div>
+        <div><span class="key">E</span> — steal egg / use base stations</div>
+        <div><span class="key">I</span> — my monsters · <span class="key">U</span> — upgrades · <span class="key">M</span> — sound</div>
         <div><span class="key">Q</span> — drop egg</div>
         <div><span class="key">G</span> wave · <span class="key">F</span> celebrate</div>
         <div><span class="key">X</span> — toggle walk / run</div>
-        <div><span class="key">R</span> — reset character</div>
+        <div><span class="key">R</span> — respawn at base</div>
         <div><span class="key">Esc</span> — pause & release mouse</div>
         <div><span class="key">H</span> — help · <span class="key">\`</span> debug</div>
       </div>
@@ -181,9 +214,9 @@ export class PauseMenu {
       <div class="controls-list">
         <div>Left side — drag to move (joystick)</div>
         <div>Right side — swipe to look around</div>
-        <div>JUMP · RUN (hold) · SNEAK (toggle)</div>
-        <div>Green button — steal / place / stash</div>
-        <div>DROP — let go of the egg</div>
+        <div>Jump · Sprint (hold) · Crouch (toggle) buttons</div>
+        <div>Hand button — steal / use station (appears when available)</div>
+        <div>Drop button — let go of the egg</div>
       </div>`;
     this.body.appendChild(d);
   }

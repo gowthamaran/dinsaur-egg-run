@@ -7,7 +7,7 @@ export const PlayerConfig = {
   walkSpeed: 4,
   runSpeed: 6,
   sprintSpeed: 8,
-  sneakSpeed: 2,
+  sneakSpeed: 2.4, // ~40% of run speed
   carrySpeed: 5,
   carrySprintSpeed: 6.5,
   backwardMultiplier: 0.85,
@@ -34,6 +34,8 @@ export const PlayerConfig = {
   // Collision shape (vertical capsule approximated as cylinder w/ rounded step)
   radius: 0.34,
   height: 1.72,
+  /** Collider height while crouched (must clear the 1.4 m tunnel). */
+  crouchHeight: 1.3,
   stepHeight: 0.55,
   groundSnap: 0.35,
   maxSlopeDeg: 50,

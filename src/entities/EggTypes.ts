@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash2 } from '../core/AssetManager';
+import { RARITY, type Rarity as GameRarity } from '../config/RarityConfig';
+import { monsterForEgg } from '../monsters/MonsterRegistry';
 
 /**
  * 60 original voxel dinosaur eggs from the user's egg sheet.
@@ -8,12 +10,15 @@ import { hash2 } from '../core/AssetManager';
  * decorative "extras" (crystals, horns, leaves...). Geometry is generated once
  * per type and shared by every instance.
  */
-export type Rarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
+/** Sheet rarity is only a design hint; the egg's real rarity comes from the monster that hatches from it. */
+type Rarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
+export type { GameRarity };
 
 export interface EggTypeDef {
   id: number;
   name: string;
-  rarity: Rarity;
+  rarity: GameRarity;
+  monsterId: number;
 }
 
 interface Surf { x: number; y: number; z: number; i: number; j: number; k: number; theta: number }
@@ -23,7 +28,7 @@ type PatternFn = (s: Surf) => Paint;
 interface Extra { x: number; y: number; z: number; w: number; h: number; d: number; c: number; glow?: boolean; rx?: number; ry?: number; rz?: number }
 type ExtrasFn = () => Extra[];
 
-interface EggSpec extends EggTypeDef { pattern: PatternFn; extras?: ExtrasFn }
+interface EggSpec { id: number; name: string; rarity: Rarity; pattern: PatternFn; extras?: ExtrasFn }
 
 // Egg voxel grid
 const NX = 12, NY = 14;
@@ -284,8 +289,8 @@ const SPECS: EggSpec[] = [
   { id: 60, name: 'Nebula Spiral', rarity: 'Legendary', pattern: stars(swirl(0x2a1a5a, 0x8a3ae0, 2, 2.4, true), 0xffffff, 0.04) },
 ];
 
-export const EGG_TYPES: EggTypeDef[] = SPECS.map(({ id, name, rarity }) => ({ id, name, rarity }));
-export const RARITY_COLORS: Record<Rarity, string> = { Common: '#9ad06a', Rare: '#4ab0f0', Epic: '#c06af0', Legendary: '#f2b62a' };
+export const EGG_TYPES: EggTypeDef[] = SPECS.map(({ id, name }) => ({ id, name, rarity: monsterForEgg(id).rarity, monsterId: monsterForEgg(id).id }));
+export const RARITY_COLORS: Record<GameRarity, string> = Object.fromEntries(Object.entries(RARITY).map(([k, v]) => [k, v.color])) as Record<GameRarity, string>;
 
 // ------------------------------------------------------------ geometry builder
 const geoCache = new Map<number, { body: THREE.BufferGeometry; glow: THREE.BufferGeometry | null }>();

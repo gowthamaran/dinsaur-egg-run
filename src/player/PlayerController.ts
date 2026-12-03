@@ -14,6 +14,12 @@ export class PlayerController {
   /** Keyboard build-up: start walking, settle into a run after a moment. */
   private holdTime = 0;
   walkToggle = false;
+  /** Permanent upgrades (Explorer Boots / Trail Mix). */
+  speedMult = 1;
+  bonusStamina = 0;
+  /** Set by Player when there is no headroom to stand up. */
+  forceCrouch = false;
+  get maxStamina(): number { return PlayerConfig.maxStamina + this.bonusStamina; }
   gait: Gait = 'walk';
   sprinting = false;
   readonly wish = new THREE.Vector3();
@@ -39,7 +45,7 @@ export class PlayerController {
     const canSprint = !this.exhausted && this.stamina > (this.sprinting ? 0 : c.minStaminaToSprint);
 
     let gait: Gait;
-    if (input.sneak) gait = 'sneak';
+    if (input.sneak || this.forceCrouch) gait = 'sneak';
     else if (wantSprint && canSprint) gait = 'sprint';
     else if (input.analog) gait = mag > c.runThreshold ? 'run' : 'walk';
     else gait = this.walkToggle || this.holdTime < 0.45 ? 'walk' : 'run';
@@ -52,6 +58,7 @@ export class PlayerController {
       else if (gait === 'run') speed = c.carrySpeed;
       else speed = Math.min(speed, c.walkSpeed);
     }
+    if (gait !== 'sneak') speed *= this.speedMult;
     if (inWater) speed *= 0.6;
     // Backpedalling relative to the camera is a touch slower.
     if (input.moveY < -0.3 && Math.abs(input.moveX) < 0.5) speed *= c.backwardMultiplier;
@@ -66,12 +73,12 @@ export class PlayerController {
     } else if (this.staminaDelay > 0) {
       this.staminaDelay -= dt;
     } else {
-      this.stamina = Math.min(c.maxStamina, this.stamina + c.staminaRegenPerSec * dt);
+      this.stamina = Math.min(this.maxStamina, this.stamina + c.staminaRegenPerSec * dt);
     }
   }
 
   reset(): void {
-    this.stamina = PlayerConfig.maxStamina;
+    this.stamina = this.maxStamina;
     this.exhausted = false;
     this.holdTime = 0;
     this.wish.set(0, 0, 0);

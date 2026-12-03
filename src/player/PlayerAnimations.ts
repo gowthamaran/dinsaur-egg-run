@@ -96,7 +96,6 @@ function gait(p: Pose, ph: number, g: GaitParams, t: number): void {
 const WALK: GaitParams = { thigh: 0.52, knee0: 0.08, knee: 0.85, arm: 0.48, elbow: 0.2, lean: 0.06, twist: 0.08, footRoll: 0.3, armOut: 0.1, headBob: 0.02 };
 const RUN: GaitParams = { thigh: 0.78, knee0: 0.2, knee: 1.35, arm: 0.8, elbow: 0.75, lean: 0.18, twist: 0.14, footRoll: 0.4, armOut: 0.14, headBob: 0.03 };
 const SPRINT: GaitParams = { thigh: 0.98, knee0: 0.25, knee: 1.7, arm: 1.05, elbow: 1.05, lean: 0.32, twist: 0.18, footRoll: 0.5, armOut: 0.16, headBob: 0.04 };
-const SNEAK: GaitParams = { thigh: 0.42, knee0: 0.9, knee: 0.55, arm: 0.2, elbow: 0.9, lean: 0.42, twist: 0.05, footRoll: 0.2, armOut: 0.22, headBob: 0.01 };
 
 export const CLIPS: Record<string, Clip> = {};
 function def(c: Clip): void { CLIPS[c.name] = c; }
@@ -130,22 +129,38 @@ def({
 def({ name: 'walk', loop: true, sample: (p, _t, c) => gait(p, c.phase, WALK, c.time) });
 def({ name: 'run', loop: true, sample: (p, _t, c) => gait(p, c.phase, RUN, c.time) });
 def({ name: 'sprint', loop: true, sample: (p, _t, c) => gait(p, c.phase, SPRINT, c.time) });
-def({
-  name: 'sneak', loop: true,
-  sample(p, _t, c) {
-    gait(p, c.phase, SNEAK, c.time);
-    rot(p, 'head', -0.35, Math.sin(c.time * 1.3) * 0.25);
-  },
-});
-def({
-  name: 'sneakIdle', loop: true,
-  sample(p, _t, c) {
-    gait(p, 0, { ...SNEAK, thigh: 0 }, c.time);
-    const b = Math.sin(c.time * 1.6);
-    rot(p, 'head', -0.35, Math.sin(c.time * 0.7) * 0.35);
-    addRot(p, 'torso', b * 0.02);
-  },
-});
+/**
+ * Crouch / sneak: hips flexed ~45°, knees ~50°, torso tilted ~16° forward,
+ * head counter-tilted to look ahead, arms forward for balance. The ground fix
+ * lowers the pelvis ~16–20% as a result. Short careful steps when moving.
+ */
+function crouch(p: Pose, ph: number, t: number, moving: boolean): void {
+  neutral(p);
+  const a = ph * TAU;
+  for (const [s, off] of [['L', 0], ['R', Math.PI]] as const) {
+    const sa = Math.sin(a + off), ca = Math.cos(a + off);
+    const swing = moving ? 0.3 * sa : 0;
+    const lift = moving ? 0.32 * Math.max(0, ca) : 0;
+    const thigh = -0.8 - swing - lift * 0.5;
+    const knee = 0.87 + lift;
+    rot(p, `thigh${s}`, thigh, 0, s === 'L' ? 0.06 : -0.06);
+    rot(p, `lowerLeg${s}`, knee);
+    rot(p, `foot${s}`, -(thigh + knee) * 0.95);
+    const sign = s === 'L' ? 1 : -1;
+    rot(p, `upperArm${s}`, -0.45 + (moving ? 0.12 * sa : 0), 0, sign * 0.28);
+    rot(p, `forearm${s}`, -0.95);
+    rot(p, `hand${s}`, 0.15);
+  }
+  const b = Math.sin(t * 1.6);
+  const s2 = Math.sin(a);
+  rot(p, 'pelvis', 0.12, moving ? -0.04 * s2 : 0, 0);
+  rot(p, 'torso', 0.16 + b * 0.012, moving ? 0.04 * s2 : 0, 0);
+  rot(p, 'head', -0.3, Math.sin(t * (moving ? 1.3 : 0.7)) * (moving ? 0.2 : 0.35), 0);
+  rot(p, 'backpack', 0.05);
+  rot(p, 'cape', 0.55 + Math.sin(t * 2) * 0.04);
+}
+def({ name: 'sneak', loop: true, sample: (p, _t, c) => crouch(p, c.phase, c.time, true) });
+def({ name: 'sneakIdle', loop: true, sample: (p, _t, c) => crouch(p, 0, c.time, false) });
 for (const dir of ['L', 'R'] as const) {
   def({
     name: dir === 'L' ? 'turnLeft' : 'turnRight', loop: true,

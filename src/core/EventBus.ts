@@ -4,15 +4,21 @@ import type { EggTypeDef } from '../entities/EggTypes';
 export interface GameEvents {
   'egg:approached': { eggId: number };
   'egg:pickupStarted': { eggId: number; type: EggTypeDef };
-  /** Fired the moment the egg leaves the nest — dinosaurs should react to this. */
-  'egg:stolen': { eggId: number; type: EggTypeDef; position: { x: number; y: number; z: number } };
-  'egg:dropped': { eggId: number; position: { x: number; y: number; z: number } };
-  'egg:placed': { eggId: number; position: { x: number; y: number; z: number } };
-  'egg:deposited': { eggId: number; type: EggTypeDef; total: number };
+  /** Fired only once the grab actually succeeds — guardian monsters react to this. */
+  'egg:stolen': { eggId: number; nestId: number; type: EggTypeDef; position: { x: number; y: number; z: number } };
+  'egg:dropped': { eggId: number; nestId: number; position: { x: number; y: number; z: number } };
+  'egg:placed': { eggId: number; nestId: number; position: { x: number; y: number; z: number } };
+  'egg:deposited': { eggId: number; nestId: number; type: EggTypeDef; total: number };
   'player:landed': { impact: number };
   'player:hit': { damage: number };
+  'player:defeated': Record<string, never>;
   'player:reset': Record<string, never>;
   'game:paused': { paused: boolean };
+  'monster:alert': { nestId: number; name: string };
+  'chase:start': { nestId: number; name: string; rarity: string };
+  'chase:end': { nestId: number; reason: 'base' | 'egg' | 'timeout' | 'escaped' | 'unreachable' };
+  'monster:attack': { nestId: number; hit: boolean };
+  'monster:hatched': { uid: string; monsterId: number };
 }
 
 type Handler<T> = (payload: T) => void;

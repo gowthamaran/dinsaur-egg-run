@@ -9,7 +9,8 @@ export type InteractionKind = 'none' | 'steal' | 'place' | 'deposit';
 
 /**
  * Egg interaction rules: finding the nearest egg, the steal sequence, carrying,
- * placing, dropping and depositing. Kept separate from movement/animation.
+ * placing, dropping and depositing. Every change of egg ownership goes through
+ * DinosaurEgg.setState(), which rejects invalid transitions (no duplication).
  */
 export class PlayerInteraction {
   carried: DinosaurEgg | null = null;
@@ -25,6 +26,8 @@ export class PlayerInteraction {
   depositedCount = 0;
   /** Short lockout after an interaction so button mashing can't chain actions. */
   cooldown = 0;
+  /** Deposit station: auto-deposit when the player walks onto it carrying an egg. */
+  autoDeposit = true;
   onDeposit?: (egg: DinosaurEgg) => void;
 
   constructor(private player: Player, private eggs: () => DinosaurEgg[], private bus: EventBus, private inDeposit: (p: THREE.Vector3) => boolean) {}
@@ -36,7 +39,7 @@ export class PlayerInteraction {
     if (this.carried && this.player.state.canInteract() && this.player.physics.grounded) {
       return { kind: this.inDeposit(this.player.position) ? 'deposit' : 'place', egg: this.carried };
     }
-    if (!this.carried && this.focus && this.player.state.canInteract()) return { kind: 'steal', egg: this.focus };
+    if (!this.carried && !this.pending && this.focus && this.player.state.canInteract()) return { kind: 'steal', egg: this.focus };
     return { kind: 'none', egg: null };
   }
 
@@ -55,7 +58,6 @@ export class PlayerInteraction {
     return best;
   }
 
-  /** Is any free egg near (for the "approach" reach animation)? */
   nearEggDistance(): number {
     if (this.carried) return Infinity;
     const p = this.player.position;
@@ -75,10 +77,10 @@ export class PlayerInteraction {
   }
 
   private beginPickup(egg: DinosaurEgg): void {
-    if (!egg.canBePickedUp || this.pending || this.carried) return; // duplicate guard
+    if (this.pending || this.carried || !egg.canBePickedUp) return;
+    if (!egg.setState('PICKING_UP')) return; // ownership reserved — no duplicate grabs
     this.pending = egg;
     this.grabbed = false;
-    egg.state = 'carried'; // reserved: nobody else can take it
     egg.setHighlighted(false);
     this.grabStart.copy(egg.group.position);
     this.player.state.startAction('pickup');
@@ -87,7 +89,7 @@ export class PlayerInteraction {
   }
 
   private beginPlace(deposit: boolean): void {
-    if (!this.carried) return;
+    if (!this.carried || this.depositing) return;
     this.released = false;
     this.depositing = deposit;
     this.player.state.startAction('place');
@@ -97,26 +99,31 @@ export class PlayerInteraction {
 
   drop(): void {
     const egg = this.carried;
-    if (!egg || this.depositing || !this.player.state.canInteract() && this.player.state.action !== 'stumble' && this.player.state.action !== 'fallDown') return;
+    if (!egg || this.depositing) return;
+    const st = this.player.state;
+    if (!st.canInteract() && !['stumble', 'fallDown', 'hit', 'lying'].includes(st.action)) return;
+    if (!egg.setState('DROPPED')) return;
     this.carried = null;
-    egg.state = 'falling';
+    egg.falling = true;
     const fwd = this.player.forward(this.v1);
     egg.vel.set(this.player.physics.vel.x + fwd.x * 1.6, 2.2, this.player.physics.vel.z + fwd.z * 1.6);
     this.player.animator.carryTarget = 0;
     this.player.animator.carryWeight = 0;
-    if (this.player.state.action === 'none') this.player.state.startAction('drop');
+    if (st.action === 'none') st.startAction('drop');
     const p = egg.group.position;
-    this.bus.emit('egg:dropped', { eggId: egg.id, position: { x: p.x, y: p.y, z: p.z } });
+    this.bus.emit('egg:dropped', { eggId: egg.id, nestId: egg.nestId, position: { x: p.x, y: p.y, z: p.z } });
   }
 
-  /** Force-release without animation (reset / respawn). Egg returns home. */
+  /** Release without animation (defeat / reset): the egg goes back to its nest. */
   forceReturnEgg(): void {
     const egg = this.carried ?? this.pending;
     if (egg) {
-      egg.group.position.copy(egg.homePosition);
-      egg.group.quaternion.identity();
+      const st = egg.state;
+      if (st === 'PICKING_UP') { egg.setState('AT_NEST'); egg.group.position.copy(this.grabStart); egg.group.quaternion.identity(); }
+      else if (st === 'CARRIED') egg.setState('RESPAWNING');
       egg.vel.set(0, 0, 0);
-      egg.state = 'ground';
+      egg.falling = false;
+      this.bus.emit('egg:dropped', { eggId: egg.id, nestId: egg.nestId, position: { x: egg.homePosition.x, y: egg.homePosition.y, z: egg.homePosition.z } });
     }
     this.carried = null;
     this.pending = null;
@@ -125,13 +132,11 @@ export class PlayerInteraction {
     this.player.animator.carryWeight = 0;
   }
 
-  /** Midpoint between the palms — the egg's attachment point. */
   private handMid(out: THREE.Vector3): THREE.Vector3 {
     const m = this.player.model;
     m.handWorld('L', this.v1);
     m.handWorld('R', this.v2);
     out.copy(this.v1).add(this.v2).multiplyScalar(0.5);
-    // Keep the dedicated attach node in sync (torso space) for other systems.
     const torso = m.bones.torso;
     m.eggAttach.position.copy(torso.worldToLocal(this.v2.copy(out)));
     return out;
@@ -143,11 +148,9 @@ export class PlayerInteraction {
     egg.group.quaternion.copy(this.q);
   }
 
-  /** Called after animation has been applied for this frame. */
   update(dt: number): void {
     const st = this.player.state;
     if (this.cooldown > 0) this.cooldown -= dt;
-    // Focus / highlight
     const f = this.findFocus();
     if (f !== this.focus) {
       this.focus?.setHighlighted(false);
@@ -156,18 +159,24 @@ export class PlayerInteraction {
       this.focus = f;
     }
 
-    // Pickup sequence
+    // Auto-deposit: stepping onto the deposit station while carrying banks the egg.
+    if (this.autoDeposit && this.carried && !this.depositing && st.action === 'none' && this.player.physics.grounded && this.inDeposit(this.player.position)) {
+      this.beginPlace(true);
+    }
+
+    // ---- Pickup sequence
     if (this.pending) {
       const egg = this.pending;
       if (st.action !== 'pickup') {
-        // Interrupted (e.g. got hit): put the egg back.
-        egg.state = 'ground';
+        // Interrupted (hit) before the grab completed: egg stays where it was.
+        if (!this.grabbed) { egg.setState('AT_NEST'); egg.group.position.copy(this.grabStart); }
+        else egg.setState('DROPPED');
         egg.group.quaternion.identity();
+        if (this.grabbed) egg.falling = true;
         this.pending = null;
         return;
       }
       const t = st.actionProgress;
-      // Shuffle into a comfortable grabbing distance during the anticipation.
       if (t < 0.4) this.player.approachPoint(this.grabStart, 0.62, dt);
       else this.player.holdStill();
       if (t >= 0.38) {
@@ -178,14 +187,15 @@ export class PlayerInteraction {
         this.player.model.bones.torso.getWorldQuaternion(this.q);
         egg.group.quaternion.slerp(this.q, e);
         if (!this.grabbed && t >= 0.45) {
+          // The grab succeeded — only now is the egg "stolen" (guardian AI listens for this).
           this.grabbed = true;
-          egg.homePosition.copy(this.grabStart);
           this.player.spawnPickupParticles(this.grabStart);
           const p = this.grabStart;
-          this.bus.emit('egg:stolen', { eggId: egg.id, type: egg.type, position: { x: p.x, y: p.y, z: p.z } });
+          this.bus.emit('egg:stolen', { eggId: egg.id, nestId: egg.nestId, type: egg.type, position: { x: p.x, y: p.y, z: p.z } });
         }
       }
       if (t >= 1) {
+        egg.setState('CARRIED');
         this.carried = egg;
         this.pending = null;
         this.cooldown = 0.6;
@@ -195,7 +205,7 @@ export class PlayerInteraction {
       }
     }
 
-    // Place / deposit sequence
+    // ---- Place / deposit sequence
     if (this.carried && st.action === 'place') {
       const egg = this.carried;
       const t = st.actionProgress;
@@ -206,18 +216,18 @@ export class PlayerInteraction {
           this.released = true;
           const p = egg.group.position;
           if (this.depositing) {
-            this.carried = null;
-            egg.state = 'deposited';
-            this.depositedCount++;
-            this.onDeposit?.(egg);
-            this.bus.emit('egg:deposited', { eggId: egg.id, type: egg.type, total: this.depositedCount });
-          } else {
+            if (egg.setState('DEPOSITED')) {
+              this.carried = null;
+              this.depositedCount++;
+              this.onDeposit?.(egg);
+              this.bus.emit('egg:deposited', { eggId: egg.id, nestId: egg.nestId, type: egg.type, total: this.depositedCount });
+            }
+          } else if (egg.setState('DROPPED')) {
             const ground = this.player.physics.world.groundHeight(p.x, p.z, 0.15, p.y + 0.5);
             p.y = Math.max(ground, -50) + EGG_HEIGHT / 2;
             egg.group.quaternion.identity();
-            egg.state = 'ground';
             this.carried = null;
-            this.bus.emit('egg:placed', { eggId: egg.id, position: { x: p.x, y: p.y, z: p.z } });
+            this.bus.emit('egg:placed', { eggId: egg.id, nestId: egg.nestId, position: { x: p.x, y: p.y, z: p.z } });
           }
         }
       }
@@ -231,8 +241,7 @@ export class PlayerInteraction {
       }
     }
 
-    // Carrying: egg rides between the hands every frame.
+    // Carrying: the egg rides between the hands every frame (also while crouched).
     if (this.carried && st.action !== 'place') this.attachEggToHands(this.carried);
   }
 }
-

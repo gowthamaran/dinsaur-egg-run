@@ -37,6 +37,8 @@ export class Player {
   private tmpF = new THREE.Vector3();
   private tmpR = new THREE.Vector3();
   hazards: Hazard[] = [];
+  /** Knocked out (health hit zero) — waiting to respawn at the base. */
+  defeated = false;
 
   constructor(
     private scene: THREE.Scene,
@@ -97,6 +99,9 @@ export class Player {
     this.physics.teleport({ x: s.pos.x, y: s.pos.y + 0.05, z: s.pos.z });
     this.facing = this.targetFacing = s.yaw;
     this.health = PlayerConfig.maxHealth;
+    this.defeated = false;
+    this.hitCooldown = 2; // brief spawn protection
+    this.physics.height = PlayerConfig.height;
     this.controller.reset();
     this.state.reset();
     this.syncModel();
@@ -135,7 +140,10 @@ export class Player {
     // ---- locomotion intent
     cam.forward(this.tmpF);
     cam.right(this.tmpR);
+    // Crouch: can't stand up under a low ceiling (tunnel) — stay crouched.
+    this.controller.forceCrouch = this.physics.height < PlayerConfig.height && !this.physics.canStand();
     this.controller.compute(input, this.tmpF, this.tmpR, !!this.interaction.carried, this.physics.inWater, dt, st.canMove());
+    this.physics.height = this.controller.gait === 'sneak' && this.physics.grounded ? PlayerConfig.crouchHeight : (this.physics.height < PlayerConfig.height && !this.physics.canStand() ? PlayerConfig.crouchHeight : PlayerConfig.height);
     let wish = this.controller.wish;
     if (st.actionLocksMovement) wish = this.override ?? new THREE.Vector3();
     if (st.action === 'stumble') wish = wish.clone().multiplyScalar(0.4);
@@ -179,8 +187,12 @@ export class Player {
 
     // ---- recovery: fell out of the map or ran out of health
     if (this.physics.pos.y < PlayerConfig.killY) this.respawn();
-    if (this.health <= 0 && st.action !== 'fallDown' && st.action !== 'lying') {
-      this.respawn();
+    if (this.health <= 0 && !this.defeated) {
+      // Defeat: drop the egg (it returns to its nest), fall over, then get up at the base.
+      this.defeated = true;
+      this.interaction.forceReturnEgg();
+      st.startAction('fallDown');
+      this.bus.emit('player:defeated', {});
     }
 
     // ---- animation
@@ -228,9 +240,9 @@ export class Player {
       if (st.action === 'fallDown') { st.startAction('lying'); return; }
       st.action = 'none';
     }
-    if (st.action === 'lying' && st.actionTime > 0.7) {
+    if (st.action === 'lying' && st.actionTime > (this.defeated ? 1.5 : 0.7)) {
+      if (this.defeated) this.respawn();
       st.startAction('getUp');
-        if (this.health <= 0) this.respawn();
     }
   }
 
@@ -261,6 +273,8 @@ export class Player {
     this.model.visual.position.y = this.physics.stepSmoothing;
     r.rotation.y = this.facing;
   }
+
+  get sneaking(): boolean { return this.controller.gait === 'sneak' && this.physics.grounded; }
 
   get isSprinting(): boolean { return this.controller.sprinting && this.physics.horizontalSpeed > 6; }
 
