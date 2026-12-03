@@ -58,8 +58,8 @@ describe('config', () => {
   });
   it('tables match the brief', () => {
     expect(TREADMILLS.map((t) => t.rate)).toEqual([2, 8, 20, 50, 120, 300, 750]);
-    expect(TREADMILLS.map((t) => t.cost)).toEqual([0, 500, 2500, 10000, 50000, 250000, 1000000]);
-    expect(ENCLOSURE_COSTS.slice(0, 10)).toEqual([0, 0, 0, 250, 500, 1000, 2000, 4000, 8000, 15000]);
+    expect(TREADMILLS.map((t) => t.cost)).toEqual([0, 50, 250, 1000, 5000, 25000, 100000]); // Phase 4: -90%
+    expect(ENCLOSURE_COSTS.slice(0, 10)).toEqual([0, 0, 0, 25, 50, 100, 200, 400, 800, 1500]);
     expect(RARITIES.map((r) => INCUBATION_SECONDS[r])).toEqual([10, 30, 60, 180, 300, 600, 900]);
   });
   it('formats cash', () => {
@@ -132,10 +132,10 @@ describe('economy', () => {
   it('validates purchases, order and double clicks', () => {
     const e = eco(600);
     expect(e.unlockTreadmill(2).ok).toBe(false); // out of order
-    expect(e.unlockTreadmill(1).ok).toBe(true); // $500
+    expect(e.unlockTreadmill(1).ok).toBe(true); // $50
     expect(e.unlockTreadmill(1).ok).toBe(false);
-    expect(e.cash).toBe(100);
-    expect(e.unlockEnclosure(3).ok).toBe(false); // $250 needed
+    expect(e.cash).toBe(550);
+    expect(e.unlockEnclosure(3).ok).toBe(true); // $25 now affordable
   });
 
   it('sell removes the dinosaur from its enclosure; special ones need confirmation', () => {

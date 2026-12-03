@@ -1,3 +1,5 @@
+import { PHASE3_PRICES } from '../config/Phase3Config';
+import { reducePrice } from '../config/Phase4Config';
 import { CHARACTER_VARIANTS, type CharacterVariant } from './CharacterVariants';
 
 /**
@@ -26,6 +28,10 @@ export const SKINS: SkinDef[] = [
   mk(10, 'Galaxy Explorer', 500000, 7, { jacket: 0x1e1a4a, jacketTrim: 0x8a6af0, shirt: 0x2a2060, pants: 0x1a1640, boots: 0x6a4ae0, cape: 0x3a2a8a, hair: 0xe8e0ff, mask: undefined, emblem: 'star', emblemColor: 0xffffff }),
   mk(11, 'Supreme Runner', 0, 15, { jacket: 0xf2f2f8, jacketTrim: 0xf2c230, shirt: 0x26262c, boots: 0xf2c230, soles: 0x26262c, emblem: 'bolt', emblemColor: 0xf2c230, cape: 0xf2c230 }, 50),
 ];
+
+// Phase 4: one-time 90% reduction on the static skin price registry.
+PHASE3_PRICES.skins = SKINS.map((k) => k.cost);
+SKINS.forEach((k) => { k.cost = reducePrice(k.cost); });
 
 export function skinVariant(skinId: number, classicVariant = -1): CharacterVariant {
   if (classicVariant >= 0) return V(classicVariant);

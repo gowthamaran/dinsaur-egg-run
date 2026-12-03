@@ -4,6 +4,7 @@
  * territories, power-ups, the lucky wheel, skins, radar and quests lives here.
  */
 import type { Rarity } from './RarityConfig';
+import { reducePrice } from './Phase4Config';
 
 // ------------------------------------------------------------ speed progression
 export const SPEED = {
@@ -179,3 +180,23 @@ export const SPEED_MILESTONES = [
   { level: 5, cash: 250 }, { level: 10, cash: 1000 }, { level: 25, cash: 10000 },
   { level: 50, cash: 100000 }, { level: 75, cash: 500000 }, { level: 100, cash: 2000000 },
 ];
+
+// ------------------------------------------------------------ Phase 4 one-time 90% price reduction
+/** Pre-reduction (Phase 3) prices, kept only for reporting and tests. */
+export const PHASE3_PRICES = {
+  treadmills: TREADMILLS.map((t) => t.cost),
+  enclosures: [...ENCLOSURE_COSTS],
+  incubators: [...INCUBATOR_COSTS],
+  hatchSpeed: [...HATCH_SPEED.costs],
+  territories: TERRITORIES.map((t) => t.cost),
+  radar: RADAR.map((r) => r.cost),
+  skins: [] as number[],
+};
+// Applied exactly once, at module load, to the static registry. Saves store no
+// prices, so reloads and migrations can never re-apply the discount.
+TREADMILLS.forEach((t) => { t.cost = reducePrice(t.cost); });
+ENCLOSURE_COSTS.forEach((c, i) => { ENCLOSURE_COSTS[i] = reducePrice(c); });
+INCUBATOR_COSTS.forEach((c, i) => { INCUBATOR_COSTS[i] = reducePrice(c); });
+HATCH_SPEED.costs.forEach((c, i) => { HATCH_SPEED.costs[i] = reducePrice(c); });
+TERRITORIES.forEach((t) => { t.cost = reducePrice(t.cost); });
+RADAR.forEach((r) => { r.cost = reducePrice(r.cost); });
