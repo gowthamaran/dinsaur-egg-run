@@ -42,3 +42,9 @@
 .dbr-fade { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .3s; }
 body.reduce-motion * { transition: none !important; animation: none !important; }
 @media (max-height: 420px) { .dbr-chip { font-size: 12px; padding: 2px 7px; } .dbr-btn { min-height: 44px; } .dbr-action { bottom: calc(24% + var(--safe-b)); } }
+@media (max-aspect-ratio: 1/1) {
+  .dbr-hint { top: auto; bottom: calc(30% + var(--safe-b)); max-width: 80vw; }
+  .dbr-missing { top: calc(214px + var(--safe-t)); max-width: 94vw; }
+  .dbr-toast { top: 42%; max-width: 86vw; }
+  .dbr-menu .dbr-btn { min-width: 76px; }
+}
