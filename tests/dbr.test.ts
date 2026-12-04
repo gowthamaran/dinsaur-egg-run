@@ -239,3 +239,32 @@ describe('persistence', () => {
     expect(v.carry).toBeNull();
   });
 });
+
+import { migrateLegacy, XP_CAP } from '../src/dbr/migrate';
+describe('legacy migration', () => {
+  it('carries cash 1:1, caps XP, archives monsters, pays compensation once', () => {
+    const raw = JSON.stringify({ v: 3, cash: 1000, speedXP: 1e9, monsters: [{}, {}, {}], hatchery: [{}] });
+    const r = migrateLegacy(raw)!;
+    expect(r.legacy.compensation).toBe(30);
+    expect(r.cash).toBe(1030);
+    expect(r.xp).toBe(XP_CAP);
+    expect(r.legacy.monsters).toBe(3);
+    expect(r.legacy.unmapped).toContain('monsters');
+  });
+  it('compensation is capped and corrupt input is rejected', () => {
+    expect(migrateLegacy(JSON.stringify({ cash: 0, monsters: new Array(500).fill({}) }))!.legacy.compensation).toBe(500);
+    expect(migrateLegacy('{{nope')).toBeNull();
+    expect(migrateLegacy(null)).toBeNull();
+    expect(migrateLegacy(JSON.stringify({ cash: -5 }))!.cash).toBe(25);
+  });
+  it('drop returns the child to the nest without touching the deadline', () => {
+    const sim = withKids(3);
+    until(sim, () => sim.s.raids.some((r) => r.phase === 'AT_NEST'));
+    const id = sim.s.raids[0].childId!;
+    sim.setHold(id); run(sim, 1.2);
+    const left = sim.raidOf(id)!.deadlineLeft;
+    sim.dropCarry();
+    expect(sim.child(id)!.status).toBe('AT_NEST');
+    expect(sim.raidOf(id)!.deadlineLeft).toBe(left);
+  });
+});

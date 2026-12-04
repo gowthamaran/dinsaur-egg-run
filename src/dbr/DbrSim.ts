@@ -65,6 +65,10 @@ export class DbrSim {
   events: SimEvent[] = [];
   private rng: Rng;
   private acc = 0;
+  /** Transient hint from the scene: children ordered by closeness to the breach point (not saved). */
+  preferred: string[] = [];
+  /** Fraction of the next fixed step already elapsed, for render interpolation. */
+  get alpha(): number { return this.acc / STEP; }
 
   constructor(seed = 1, state?: DbrState) {
     this.s = state ?? DbrSim.fresh(seed);
@@ -75,7 +79,7 @@ export class DbrSim {
     const r = new Rng(seed);
     const s: DbrState = {
       v: 1, seed, rngS: 0, time: 0, cash: ECON.startCash, incomeRem: 0, homeTier: 0, island: 0, security: [],
-      children: [], nextChild: 1, arrivalT: 0, raids: [], nextRaid: 1, nextRaidIn: RAID.grace,
+      children: [], nextChild: 1, arrivalT: 0, raids: [], nextRaid: 1, nextRaidIn: 30,
       carry: null, holdChild: null, holdT: 0, wild: [], claims: [], rescued: 0,
       xp: 0, trainTier: 0, partner: { name: r.pick(PARTNERS), seed: Math.floor(r.next() * 1e9), state: 'CARE', stateT: 0 },
       checkT: 0, tutorial: 0,
@@ -197,7 +201,8 @@ export class DbrSim {
 
   /** Atomically reserve one valid target: adult, away or already-claimed children are rejected. */
   reserveTarget(r: Raid): Child | null {
-    const c = this.s.children.find((x) => eligible(x) && x.raidId === null);
+    const pref = this.preferred.map((id) => this.child(id)).find((x) => x && eligible(x) && x.raidId === null);
+    const c = pref ?? this.s.children.find((x) => eligible(x) && x.raidId === null);
     if (!c) return null;
     c.status = 'RESERVED';
     c.raidId = r.id;
@@ -315,6 +320,13 @@ export class DbrSim {
     this.emit({ t: 'rescued', child: c.id, reward });
     return reward;
   }
+  /** Hold-to-drop completed: child returns to a safe valid state (its nest); the deadline is untouched. */
+  dropCarry(): void {
+    const c = this.child(this.s.carry);
+    if (!c) return;
+    c.status = 'AT_NEST'; this.s.carry = null;
+    this.emit({ t: 'defeat', child: c.id });
+  }
   /** Valid attack hit: instant non-graphic defeat; carried child returns to its nest, deadline unchanged. */
   defeat(): void {
     const s = this.s;
@@ -383,7 +395,9 @@ export function validateState(raw: unknown): DbrState | null {
     const owned = d.raids.some((r) => r.childId === c.id && r.outcome === 'ACTIVE');
     if (!owned && ['RESERVED', 'CARRIED_BY_DINO', 'MISSING', 'AT_NEST', 'RESCUE_HELD', 'RETURNING_HOME'].includes(c.status)) { c.status = 'HOME'; c.raidId = null; }
   }
-  if (s.carry && !s.children.some((c) => c.id === s.carry && c.status === 'RESCUE_HELD')) s.carry = null;
+  // A reload never keeps a carried child: it returns to its nest with the deadline unchanged (no reload-teleport rescue).
+  for (const c of s.children) if (c.status === 'RESCUE_HELD') c.status = 'AT_NEST';
+  s.carry = null;
   s.holdChild = null; s.holdT = 0;   // a hold never survives a reload
   return s;
 }

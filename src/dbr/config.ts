@@ -56,7 +56,7 @@ export const RAID = {
   eligibleGain: 0.08,
   jitter: 0.15,
   approach: 10,
-  carryToBoundary: 4,
+  carryToBoundary: 2.5,
   maxConcurrent: 1,
 };
 
